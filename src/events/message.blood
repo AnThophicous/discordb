@@ -1,0 +1,8 @@
+namespace discordb
+
+pub struct MessageCreated { pub message: Message }
+
+impl Event for MessageCreated {
+    fn name() -> str { "MESSAGE_CREATE" }
+    fn read(json: str) -> Self fails { std.json.Bad } { MessageCreated { message: std.json.decode<Message>(json)? } }
+}

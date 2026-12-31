@@ -51,6 +51,7 @@ priv fn run_shard(id: u64, crew: Crew) needs { Bot, Wire } {
         let lasted = if t.online_since is .Some(since) { now_ms() - since } else { 0 }
         let steady = t.online_since.is_some() && lasted >= if ended is .Asked { .. } { 1_000 } else { 10_000 }
         failures = if steady { 0 } else { failures + 1 }
+        let volume: Level = if failures <= 1 { .Info } else { .Debug }
         match ended {
             .Stopped => { Bot.note(.Shard { id, state: .Closed }); return },
             .Asked { fresh } => {
@@ -65,11 +66,11 @@ priv fn run_shard(id: u64, crew: Crew) needs { Bot, Wire } {
                 }
                 Bot.note(.Shard { id, state: .Returning })
                 if ends_session(code) { forget_session(mut s) }
-                Bot.write_log(.Info, "shard $id: the connection closed (code $code), coming back")
+                Bot.write_log(volume, "shard $id: the connection closed (code $code), coming back")
             },
             .Lost(why) => {
                 Bot.note(.Shard { id, state: .Returning })
-                Bot.write_log(.Info, "shard $id: the connection was lost ($why), coming back")
+                Bot.write_log(volume, "shard $id: the connection was lost ($why), coming back")
             },
         }
     }
@@ -169,6 +170,7 @@ priv fn answer_frame(
 priv fn pass_on(mut t: Talk, id: u64, crew: Crew, name: str, data: str, now: u64) needs { Bot, std.sys.Clock } {
     if name == "READY" || name == "RESUMED" {
         t.online_since = .Some(now)
+        Bot.write_log(.Info, if name == "READY" { "shard $id is online" } else { "shard $id is back" })
         Bot.note(.Shard { id, state: .Online })
         if name == "READY" { Bot.ring(.Start) }
     }

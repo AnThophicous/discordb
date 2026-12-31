@@ -178,6 +178,8 @@ pub fn warn(text: str) needs { Bot } { Bot.write_log(.Warn, text) }
 
 pub fn debug(text: str) needs { Bot } { Bot.write_log(.Debug, text) }
 
+pub fn stop() needs { Bot } { Bot.stop(.None) }
+
 pub fn appear(presence: Presence) needs { Bot } { Bot.post(.None, gateway_frame(3, presence_json(presence))) }
 
 priv fn gateway_frame(op: u64, data: str) -> str { "{\"op\":$op,\"d\":$data}" }
