@@ -1,0 +1,40 @@
+namespace discordb
+
+@derive(Eq)
+pub struct Image { priv data: str }
+
+pub fn Image.new(bytes: [u8]) -> Image fails { Error } {
+    let kind = picture_kind(bytes) ?? fail Error.Invalid("an image has to be a PNG, a JPEG, a GIF or a WebP")
+    Image { data: "data:$kind;base64,${std.enc.base64_str(bytes, .Standard)}" }
+}
+
+pub fn Image.sound(bytes: [u8]) -> Image fails { Error } {
+    let kind = sound_kind(bytes) ?? fail Error.Invalid("a sound has to be an MP3 or an OGG")
+    Image { data: "data:$kind;base64,${std.enc.base64_str(bytes, .Standard)}" }
+}
+
+priv fn begins(bytes: [u8], with: [u8]) -> bool { bytes.len >= with.len && bytes[0..with.len] == with }
+
+priv fn picture_kind(bytes: [u8]) -> Option<str> {
+    if begins(bytes, [0x89, 0x50, 0x4E, 0x47]) { return .Some("image/png") }
+    if begins(bytes, [0xFF, 0xD8, 0xFF]) { return .Some("image/jpeg") }
+    if begins(bytes, "GIF8") { return .Some("image/gif") }
+    if begins(bytes, "RIFF") && bytes.len >= 12 && begins(bytes[8..12], "WEBP") { return .Some("image/webp") }
+    .None
+}
+
+priv fn sound_kind(bytes: [u8]) -> Option<str> {
+    if begins(bytes, "OggS") { return .Some("audio/ogg") }
+    if begins(bytes, "ID3") || bytes.len > 1 && bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0 { return .Some("audio/mpeg") }
+    .None
+}
+
+impl std.Json for Image {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { x.data.to_json(mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let data: str = std.Json.from_json_at(bytes, mut at, depth)?
+        Image { data }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, field: .None, expected: "an image", found: .Missing } }
+}

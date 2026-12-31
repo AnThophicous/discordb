@@ -134,6 +134,53 @@ pub struct MessageReference {
     pub guild_id: Option<GuildId> = .None,
 }
 
+@derive(Copy, Eq, Show, Numbered)
+pub enum MessageType {
+    Normal
+    RecipientAdded
+    RecipientRemoved
+    Call
+    ChannelRenamed
+    ChannelIconChanged
+    MessagePinned
+    MemberJoined
+    Boost
+    BoostTier1
+    BoostTier2
+    BoostTier3
+    ChannelFollowed
+    @discordb.Numbered(is: 14)
+    DiscoveryDisqualified
+    DiscoveryRequalified
+    DiscoveryFirstWarning
+    DiscoveryFinalWarning
+    ThreadCreated
+    Reply
+    Command
+    ThreadStarter
+    InviteReminder
+    MenuCommand
+    AutoModeration
+    RoleSubscription
+    PremiumUpsell
+    StageStarted
+    StageEnded
+    StageSpeaker
+    @discordb.Numbered(is: 31)
+    StageTopic
+    ApplicationSubscription
+    @discordb.Numbered(is: 36)
+    IncidentAlertsOn
+    IncidentAlertsOff
+    RaidReported
+    FalseAlarmReported
+    @discordb.Numbered(is: 44)
+    Purchase
+    @discordb.Numbered(is: 46)
+    PollResult
+    Unknown(u64)
+}
+
 @derive(Eq, std.Json)
 pub struct Message {
     pub id: MessageId,
@@ -153,9 +200,41 @@ pub struct Message {
     pub reactions: Vec<Reaction> = [],
     pub pinned: bool = false,
     pub webhook_id: Option<WebhookId> = .None,
-    pub r#type: u64 = 0,
+    pub r#type: MessageType = .Normal,
     pub application_id: Option<ApplicationId> = .None,
     pub message_reference: Option<MessageReference> = .None,
+    pub message_snapshots: Vec<Snapshot> = [],
+    pub referenced_message: Option<QuotedMessage> = .None,
+    pub thread: Option<Channel> = .None,
+    pub sticker_items: Vec<StickerItem> = [],
+    pub poll: Option<Poll> = .None,
+    pub position: Option<u64> = .None,
+    pub channel_type: Option<ChannelType> = .None,
+    pub flags: u64 = 0,
+}
+
+@derive(Eq, std.Json)
+pub struct QuotedMessage {
+    pub id: MessageId,
+    pub channel_id: ChannelId,
+    pub author: User,
+    pub content: str = "",
+    pub timestamp: Option<Time> = .None,
+    pub attachments: Vec<Attachment> = [],
+    pub embeds: Vec<Embed> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct Snapshot { pub message: SnapshotMessage }
+
+@derive(Eq, std.Json)
+pub struct SnapshotMessage {
+    pub content: str = "",
+    pub timestamp: Option<Time> = .None,
+    pub edited_timestamp: Option<Time> = .None,
+    pub attachments: Vec<Attachment> = [],
+    pub embeds: Vec<Embed> = [],
+    pub sticker_items: Vec<StickerItem> = [],
     pub flags: u64 = 0,
 }
 

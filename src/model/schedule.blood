@@ -1,0 +1,63 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum ScheduledPlace { Stage, Voice, Elsewhere, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum ScheduledStatus { Scheduled, Active, Completed, Canceled, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum Frequency { Yearly, Monthly, Weekly, Daily, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum Weekday { Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct NthWeekday { pub n: u64, pub day: Weekday }
+
+@derive(Eq, std.Json)
+pub struct Recurrence {
+    pub start: Time,
+    @std.Json(omit_empty)
+    pub end: Option<Time> = .None,
+    pub frequency: Frequency,
+    pub interval: u64 = 1,
+    @std.Json(omit_empty)
+    pub by_weekday: Option<Vec<Weekday>> = .None,
+    @std.Json(omit_empty)
+    pub by_n_weekday: Option<Vec<NthWeekday>> = .None,
+    @std.Json(omit_empty)
+    pub by_month: Option<Vec<u64>> = .None,
+    @std.Json(omit_empty)
+    pub by_month_day: Option<Vec<u64>> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct ScheduledPlaceDetails { pub location: Option<str> = .None }
+
+@derive(Eq, std.Json)
+pub struct ScheduledEvent {
+    pub id: ScheduledEventId,
+    pub guild_id: GuildId,
+    pub channel_id: Option<ChannelId> = .None,
+    pub creator_id: Option<UserId> = .None,
+    pub name: str = "",
+    pub description: Option<str> = .None,
+    pub scheduled_start_time: Option<Time> = .None,
+    pub scheduled_end_time: Option<Time> = .None,
+    pub status: ScheduledStatus = .Scheduled,
+    pub entity_type: ScheduledPlace = .Voice,
+    pub entity_id: Option<Snowflake> = .None,
+    pub entity_metadata: Option<ScheduledPlaceDetails> = .None,
+    pub creator: Option<User> = .None,
+    pub user_count: Option<u64> = .None,
+    pub image: Option<str> = .None,
+    pub recurrence_rule: Option<Recurrence> = .None,
+}
+
+pub fn ScheduledEvent.url(e: ScheduledEvent) -> str { "https://discord.com/events/${e.guild_id}/${e.id}" }
+
+@derive(Eq, std.Json)
+pub struct Attendee { pub guild_scheduled_event_id: ScheduledEventId, pub user: User, pub member: Option<Member> = .None }

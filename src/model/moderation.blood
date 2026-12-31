@@ -1,0 +1,226 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum RuleTrigger {
+    Keyword
+    @discordb.Numbered(is: 3)
+    Spam
+    KeywordPreset
+    MentionSpam
+    MemberProfile
+    Unknown(u64)
+}
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum RuleEvent { MessageSent, MemberUpdated, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum WordList { Profanity, SexualContent, Slurs, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum RuleActionType { BlockMessage, SendAlert, Timeout, BlockMember, Unknown(u64) }
+
+@derive(Eq, Default, std.Json)
+pub struct RuleDetails {
+    @std.Json(omit_empty)
+    pub keyword_filter: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub regex_patterns: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub presets: Vec<WordList> = [],
+    @std.Json(omit_empty)
+    pub allow_list: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub mention_total_limit: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub mention_raid_protection_enabled: Option<bool> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct RuleAction {
+    pub r#type: RuleActionType,
+    pub metadata: RuleActionDetails = RuleActionDetails {},
+}
+
+@derive(Eq, std.Json)
+pub struct RuleActionDetails {
+    @std.Json(omit_empty)
+    pub channel_id: Option<ChannelId> = .None,
+    @std.Json(omit_empty)
+    pub duration_seconds: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub custom_message: Option<str> = .None,
+}
+
+pub fn block_message(explain: str = "") -> RuleAction {
+    let custom_message: Option<str> = if explain.is_empty() { .None } else { .Some(explain.clone()) }
+    RuleAction { r#type: .BlockMessage, metadata: RuleActionDetails { custom_message } }
+}
+
+pub fn alert_in(channel: ChannelId) -> RuleAction {
+    RuleAction { r#type: .SendAlert, metadata: RuleActionDetails { channel_id: .Some(channel) } }
+}
+
+pub fn timeout_for(span: std.time.Duration) -> RuleAction {
+    RuleAction { r#type: .Timeout, metadata: RuleActionDetails { duration_seconds: .Some(whole_seconds(span)) } }
+}
+
+priv fn whole_seconds(span: std.time.Duration) -> u64 { std.num.max(span.ns, 0).to_u64() / 1_000_000_000 }
+
+@derive(Eq, std.Json)
+pub struct Rule {
+    pub id: RuleId,
+    pub guild_id: GuildId,
+    pub name: str = "",
+    pub creator_id: Option<UserId> = .None,
+    pub event_type: RuleEvent = .MessageSent,
+    pub trigger_type: RuleTrigger,
+    pub trigger_metadata: RuleDetails = RuleDetails {},
+    pub actions: Vec<RuleAction> = [],
+    pub enabled: bool = false,
+    pub exempt_roles: Vec<RoleId> = [],
+    pub exempt_channels: Vec<ChannelId> = [],
+}
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum AuditAction {
+    GuildUpdate
+    @discordb.Numbered(is: 10)
+    ChannelCreate
+    ChannelUpdate
+    ChannelDelete
+    OverwriteCreate
+    OverwriteUpdate
+    OverwriteDelete
+    ChannelPositionUpdate
+    @discordb.Numbered(is: 20)
+    MemberKick
+    MemberPrune
+    MemberBan
+    MemberUnban
+    MemberUpdate
+    MemberRoleUpdate
+    MemberMove
+    MemberDisconnect
+    BotAdd
+    @discordb.Numbered(is: 30)
+    RoleCreate
+    RoleUpdate
+    RoleDelete
+    RolePositionUpdate
+    @discordb.Numbered(is: 40)
+    InviteCreate
+    InviteUpdate
+    InviteDelete
+    @discordb.Numbered(is: 50)
+    WebhookCreate
+    WebhookUpdate
+    WebhookDelete
+    @discordb.Numbered(is: 60)
+    EmojiCreate
+    EmojiUpdate
+    EmojiDelete
+    @discordb.Numbered(is: 72)
+    MessageDelete
+    MessageBulkDelete
+    MessagePin
+    MessageUnpin
+    @discordb.Numbered(is: 80)
+    IntegrationCreate
+    IntegrationUpdate
+    IntegrationDelete
+    StageCreate
+    StageUpdate
+    StageDelete
+    @discordb.Numbered(is: 90)
+    StickerCreate
+    StickerUpdate
+    StickerDelete
+    @discordb.Numbered(is: 100)
+    ScheduledEventCreate
+    ScheduledEventUpdate
+    ScheduledEventDelete
+    @discordb.Numbered(is: 110)
+    ThreadCreate
+    ThreadUpdate
+    ThreadDelete
+    @discordb.Numbered(is: 121)
+    CommandPermissionUpdate
+    @discordb.Numbered(is: 130)
+    SoundCreate
+    SoundUpdate
+    SoundDelete
+    @discordb.Numbered(is: 140)
+    RuleCreate
+    RuleUpdate
+    RuleDelete
+    RuleBlockedMessage
+    RuleFlaggedMessage
+    RuleTimedOutMember
+    RuleQuarantinedMember
+    @discordb.Numbered(is: 150)
+    MonetizationRequestCreate
+    MonetizationTermsAccept
+    @discordb.Numbered(is: 163)
+    OnboardingPromptCreate
+    OnboardingPromptUpdate
+    OnboardingPromptDelete
+    OnboardingCreate
+    OnboardingUpdate
+    @discordb.Numbered(is: 190)
+    HomeSettingsCreate
+    HomeSettingsUpdate
+    VoiceStatusCreate
+    VoiceStatusDelete
+    Unknown(u64)
+}
+
+@derive(Eq, std.Json)
+pub struct AuditChange {
+    pub key: str = "",
+    pub new_value: Option<std.json.Value> = .None,
+    pub old_value: Option<std.json.Value> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct AuditDetails {
+    pub application_id: Option<ApplicationId> = .None,
+    pub auto_moderation_rule_name: Option<str> = .None,
+    pub auto_moderation_rule_trigger_type: Option<str> = .None,
+    pub channel_id: Option<ChannelId> = .None,
+    pub count: Option<str> = .None,
+    pub delete_member_days: Option<str> = .None,
+    pub id: Option<Snowflake> = .None,
+    pub members_removed: Option<str> = .None,
+    pub message_id: Option<MessageId> = .None,
+    pub role_name: Option<str> = .None,
+    pub r#type: Option<str> = .None,
+    pub integration_type: Option<str> = .None,
+    pub status: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct AuditEntry {
+    pub id: AuditEntryId,
+    pub action_type: AuditAction,
+    pub target_id: Option<str> = .None,
+    pub user_id: Option<UserId> = .None,
+    pub changes: Vec<AuditChange> = [],
+    pub options: Option<AuditDetails> = .None,
+    pub reason: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct AuditLog {
+    pub audit_log_entries: Vec<AuditEntry> = [],
+    pub users: Vec<User> = [],
+    pub webhooks: Vec<Webhook> = [],
+    pub threads: Vec<Channel> = [],
+    pub auto_moderation_rules: Vec<Rule> = [],
+    pub guild_scheduled_events: Vec<ScheduledEvent> = [],
+}

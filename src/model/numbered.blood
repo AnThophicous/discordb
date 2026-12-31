@@ -1,0 +1,14 @@
+namespace discordb
+
+@deriver(
+    discordb.internal.derive_numbered,
+    attrs: NumberedAttributes,
+    outputs: ["default", "impl std.Json for {T}"],
+    uses: [std.Json],
+)
+pub trait Numbered {
+    fn number(x: Self) -> u64;
+    fn from_number(n: u64) -> Self;
+}
+
+pub struct NumberedAttributes { pub first: i64 = 0, pub is: i64 = 0 }

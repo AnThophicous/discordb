@@ -1,6 +1,6 @@
 namespace discordb
 
-@derive(Copy, Eq, Hash, Show)
+@derive(Copy, Eq, Hash, Show, Numbered)
 pub enum ChannelType {
     Text
     DirectMessage
@@ -8,6 +8,7 @@ pub enum ChannelType {
     GroupMessage
     Category
     Announcement
+    @discordb.Numbered(is: 10)
     AnnouncementThread
     PublicThread
     PrivateThread
@@ -18,40 +19,38 @@ pub enum ChannelType {
     Unknown(u64)
 }
 
-pub fn ChannelType.number(t: ChannelType) -> u64 {
-    match t {
-        .Text => 0, .DirectMessage => 1, .Voice => 2, .GroupMessage => 3, .Category => 4, .Announcement => 5,
-        .AnnouncementThread => 10, .PublicThread => 11, .PrivateThread => 12, .Stage => 13, .Directory => 14,
-        .Forum => 15, .Media => 16, .Unknown(n) => n,
-    }
-}
-
-pub fn ChannelType.from_number(n: u64) -> ChannelType {
-    match n {
-        0 => .Text, 1 => .DirectMessage, 2 => .Voice, 3 => .GroupMessage, 4 => .Category, 5 => .Announcement,
-        10 => .AnnouncementThread, 11 => .PublicThread, 12 => .PrivateThread, 13 => .Stage, 14 => .Directory,
-        15 => .Forum, 16 => .Media, _ => .Unknown(n),
-    }
-}
-
 pub fn ChannelType.is_thread(t: ChannelType) -> bool {
     match t { .AnnouncementThread | .PublicThread | .PrivateThread => true, _ => false }
 }
 
-impl std.Json for ChannelType {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { x.number().to_json(mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
-        let n: u64 = std.Json.from_json_at(bytes, mut at, depth)?
-        ChannelType.from_number(n)
-    }
-    fn absent() -> Self fails { std.json.Bad } { .Text }
+@derive(Copy, Eq, Show, Numbered)
+pub enum VideoQuality { @discordb.Numbered(is: 1) Auto, Full, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum SortOrder { LatestActivity, CreationDate, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum ForumLayout { NotSet, List, Gallery, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum OverwriteType { Role, Member, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct DefaultReaction { pub emoji_id: Option<EmojiId> = .None, pub emoji_name: Option<str> = .None }
+
+@derive(Eq, std.Json)
+pub struct ThreadMember {
+    pub id: Option<ChannelId> = .None,
+    pub user_id: Option<UserId> = .None,
+    pub join_timestamp: Option<Time> = .None,
+    pub flags: u64 = 0,
+    pub member: Option<Member> = .None,
 }
 
 @derive(Eq, std.Json)
 pub struct Overwrite {
     pub id: Snowflake,
-    pub r#type: u64 = 0,
+    pub r#type: OverwriteType = .Role,
     pub allow: Permissions = Permissions {},
     pub deny: Permissions = Permissions {},
 }
@@ -93,10 +92,20 @@ pub struct Channel {
     pub recipients: Vec<User> = [],
     pub owner_id: Option<UserId> = .None,
     pub thread_metadata: Option<ThreadData> = .None,
+    pub member: Option<ThreadMember> = .None,
     pub message_count: Option<u64> = .None,
+    pub total_message_sent: Option<u64> = .None,
     pub member_count: Option<u64> = .None,
     pub available_tags: Vec<Tag> = [],
     pub applied_tags: Vec<TagId> = [],
+    pub default_reaction_emoji: Option<DefaultReaction> = .None,
+    pub default_auto_archive_duration: Option<u64> = .None,
+    pub default_thread_rate_limit_per_user: Option<u64> = .None,
+    pub default_sort_order: Option<SortOrder> = .None,
+    pub default_forum_layout: Option<ForumLayout> = .None,
+    pub rtc_region: Option<str> = .None,
+    pub video_quality_mode: Option<VideoQuality> = .None,
+    pub last_pin_timestamp: Option<Time> = .None,
     pub permissions: Option<Permissions> = .None,
     pub app_permissions: Option<Permissions> = .None,
     pub flags: u64 = 0,

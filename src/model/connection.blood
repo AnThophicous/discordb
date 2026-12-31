@@ -1,0 +1,114 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct VoiceState {
+    pub guild_id: Option<GuildId> = .None,
+    pub channel_id: Option<ChannelId> = .None,
+    pub user_id: UserId,
+    pub member: Option<Member> = .None,
+    pub session_id: str = "",
+    pub deaf: bool = false,
+    pub mute: bool = false,
+    pub self_deaf: bool = false,
+    pub self_mute: bool = false,
+    pub self_stream: bool = false,
+    pub self_video: bool = false,
+    pub suppress: bool = false,
+    pub request_to_speak_timestamp: Option<Time> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct VoiceRegion { pub id: str, pub name: str = "", pub optimal: bool = false, pub deprecated: bool = false, pub custom: bool = false }
+
+@derive(Eq, std.Json)
+pub struct StageRoom {
+    pub id: StageId,
+    pub guild_id: GuildId,
+    pub channel_id: ChannelId,
+    pub topic: str = "",
+    pub guild_scheduled_event_id: Option<ScheduledEventId> = .None,
+}
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum InviteType { Guild, GroupMessage, Friend, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum InviteTarget { Stream, Activity, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Invite {
+    pub code: str,
+    pub r#type: InviteType = .Guild,
+    pub guild: Option<Guild> = .None,
+    pub channel: Option<Channel> = .None,
+    pub inviter: Option<User> = .None,
+    pub target_type: Option<InviteTarget> = .None,
+    pub target_user: Option<User> = .None,
+    pub approximate_presence_count: Option<u64> = .None,
+    pub approximate_member_count: Option<u64> = .None,
+    pub expires_at: Option<Time> = .None,
+    pub guild_scheduled_event: Option<ScheduledEvent> = .None,
+    pub roles: Vec<Role> = [],
+    pub uses: Option<u64> = .None,
+    pub max_uses: Option<u64> = .None,
+    pub max_age: Option<u64> = .None,
+    pub temporary: bool = false,
+    pub created_at: Option<Time> = .None,
+}
+
+pub fn Invite.url(i: Invite) -> str { "https://discord.gg/${i.code}" }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum WebhookType { Incoming, ChannelFollower, Application, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Webhook {
+    pub id: WebhookId,
+    pub r#type: WebhookType = .Incoming,
+    pub guild_id: Option<GuildId> = .None,
+    pub channel_id: Option<ChannelId> = .None,
+    pub user: Option<User> = .None,
+    pub name: Option<str> = .None,
+    pub avatar: Option<str> = .None,
+    pub token: Option<str> = .None,
+    pub application_id: Option<ApplicationId> = .None,
+}
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum ActivityType { Playing, Streaming, Listening, Watching, Custom, Competing, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct ActivityTimes { pub start: Option<u64> = .None, pub end: Option<u64> = .None }
+
+@derive(Eq, std.Json)
+pub struct UserActivity {
+    pub name: str = "",
+    pub r#type: ActivityType = .Playing,
+    pub url: Option<str> = .None,
+    pub created_at: Option<u64> = .None,
+    pub timestamps: Option<ActivityTimes> = .None,
+    pub application_id: Option<ApplicationId> = .None,
+    pub details: Option<str> = .None,
+    pub state: Option<str> = .None,
+    pub emoji: Option<Emoji> = .None,
+    pub flags: u64 = 0,
+}
+
+@derive(Eq, std.Json)
+pub struct Devices {
+    pub desktop: Option<str> = .None,
+    pub mobile: Option<str> = .None,
+    pub web: Option<str> = .None,
+    pub vr: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct UserPresence {
+    pub user: User,
+    pub guild_id: Option<GuildId> = .None,
+    pub status: str = "offline",
+    pub activities: Vec<UserActivity> = [],
+    pub client_status: Devices = Devices {},
+}

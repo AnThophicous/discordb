@@ -90,6 +90,12 @@ pub struct InteractionId { priv flake: Snowflake }
 pub struct MessageId { priv flake: Snowflake }
 
 @derive(Copy, Eq, Ord, Hash, Id)
+pub struct PackId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct PromptId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
 pub struct RoleId { priv flake: Snowflake }
 
 @derive(Copy, Eq, Ord, Hash, Id)
@@ -109,6 +115,9 @@ pub struct StageId { priv flake: Snowflake }
 
 @derive(Copy, Eq, Ord, Hash, Id)
 pub struct StickerId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct SubscriptionId { priv flake: Snowflake }
 
 @derive(Copy, Eq, Ord, Hash, Id)
 pub struct TagId { priv flake: Snowflake }

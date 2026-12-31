@@ -1,0 +1,60 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum EntitlementType {
+    Purchase
+    Nitro
+    DeveloperGift
+    TestPurchase
+    FreePurchase
+    UserGift
+    PremiumPurchase
+    Subscription
+    Unknown(u64)
+}
+
+@derive(Eq, std.Json)
+pub struct Entitlement {
+    pub id: EntitlementId,
+    pub sku_id: SkuId,
+    pub application_id: ApplicationId,
+    pub user_id: Option<UserId> = .None,
+    pub r#type: EntitlementType = .Subscription,
+    pub deleted: bool = false,
+    pub starts_at: Option<Time> = .None,
+    pub ends_at: Option<Time> = .None,
+    pub guild_id: Option<GuildId> = .None,
+    pub consumed: bool = false,
+}
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum SkuType {
+    @discordb.Numbered(is: 2)
+    Durable
+    Consumable
+    @discordb.Numbered(is: 5)
+    Subscription
+    SubscriptionGroup
+    Unknown(u64)
+}
+
+@derive(Eq, std.Json)
+pub struct Sku { pub id: SkuId, pub r#type: SkuType, pub application_id: ApplicationId, pub name: str = "", pub slug: str = "", pub flags: u64 = 0 }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum SubscriptionStatus { Active, Inactive, Ending, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Subscription {
+    pub id: SubscriptionId,
+    pub user_id: UserId,
+    pub sku_ids: Vec<SkuId> = [],
+    pub entitlement_ids: Vec<EntitlementId> = [],
+    pub renewal_sku_ids: Option<Vec<SkuId>> = .None,
+    pub current_period_start: Option<Time> = .None,
+    pub current_period_end: Option<Time> = .None,
+    pub status: SubscriptionStatus = .Inactive,
+    pub canceled_at: Option<Time> = .None,
+    pub country: Option<str> = .None,
+}

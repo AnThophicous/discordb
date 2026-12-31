@@ -1,0 +1,56 @@
+namespace discordb
+
+priv const EVENT_SHAPE: str = "an event is a struct with the fields that Discord sends"
+
+pub fn discordb.internal.has_part(json: str, key: str) -> bool fails { std.json.Bad } {
+    std.json.Cursor.new(json).opt_field(key)?.is_some()
+}
+
+pub fn discordb.internal.part<T: std.Json>(json: str, key: str) -> T fails { std.json.Bad } {
+    if std.json.Cursor.new(json).opt_field(key)? is .Some(found) { return found.decode<T>()? }
+    T.absent() catch {
+        std.json.Bad { at, expected, found, .. } => fail std.json.Bad { at, field: .Some(key.clone()), expected, found },
+    }
+}
+
+@budget(max_steps: 200000000)
+pub fn discordb.internal.derive_event(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { event_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn event_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Struct { fields, .. } = info.shape else { fail refuse("", EVENT_SHAPE) }
+    let name = std.meta.attr_str(std.meta.def_attrs(s, s.target), "name", "")?
+    if name.is_empty() { fail refuse(info.name, "say which event it is: `@discordb.Event(name: \"MESSAGE_CREATE\")`") }
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let decode = std.meta.declared_use(s, "std.json.decode")?
+    let part = std.meta.declared_use(s, "discordb.internal.part")?
+    let has_part = std.meta.declared_use(s, "discordb.internal.has_part")?
+    let json = std.meta.param(mut b, 0)
+    let inits: Vec<std.meta.FieldInit> = []
+    let later: Vec<std.meta.Expr> = []
+    for f in fields {
+        let key = f.name.clone()
+        let ty = f.ty
+        if std.meta.attr_bool(f.attrs, "whole")? {
+            inits.push(std.meta.FieldInit { name: key, value: quote { $decode::<$ty>($json)? } })
+            continue
+        }
+        if f.r#default is std.meta.Default.Required {
+            inits.push(std.meta.FieldInit { name: key.clone(), value: quote { $part::<$ty>($json, $key)? } })
+            continue
+        }
+        let made = std.meta.local(mut b, "made")
+        let place = std.meta.field_expr(mut b, made, f.name)
+        let assign = std.meta.push_expr(mut b, .Assign { place, value: quote { $part::<$ty>($json, $key)? } })
+        let nothing = std.meta.unit(mut b)
+        later.push(std.meta.if_expr(mut b, quote { $has_part($json, $key)? }, assign, nothing))
+    }
+    let start = std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+    let done = std.meta.local(mut b, "made")
+    let block = std.meta.block_tail(mut b, later, done)
+    let read = std.meta.let_expr(mut b, "made", own, start, block)
+    std.meta.items(b, [implement(s.trait_def, own, [("name", quote { $name }), ("read", read)])])
+}

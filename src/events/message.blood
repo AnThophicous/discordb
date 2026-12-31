@@ -1,8 +1,23 @@
 namespace discordb
 
-pub struct MessageCreated { pub message: Message }
-
-impl Event for MessageCreated {
-    fn name() -> str { "MESSAGE_CREATE" }
-    fn read(json: str) -> Self fails { std.json.Bad } { MessageCreated { message: std.json.decode<Message>(json)? } }
+@derive(Event)
+@discordb.Event(name: "MESSAGE_CREATE")
+pub struct MessageCreated {
+    @discordb.Event(whole: true)
+    pub message: Message,
 }
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_UPDATE")
+pub struct MessageEdited {
+    @discordb.Event(whole: true)
+    pub message: Message,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_DELETE")
+pub struct MessageDeleted { pub id: MessageId, pub channel_id: ChannelId, pub guild_id: Option<GuildId> }
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_DELETE_BULK")
+pub struct MessagesDeleted { pub ids: Vec<MessageId>, pub channel_id: ChannelId, pub guild_id: Option<GuildId> }

@@ -1,5 +1,13 @@
 namespace discordb
 
+pub struct EventAttributes { pub name: str = "", pub whole: bool = false }
+
+@deriver(
+    discordb.internal.derive_event,
+    attrs: EventAttributes,
+    outputs: ["default"],
+    uses: [std.json.decode, discordb.internal.part, discordb.internal.has_part],
+)
 pub trait Event {
     fn name() -> str;
     fn read(json: str) -> Self fails { std.json.Bad };

@@ -1,0 +1,69 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct CustomEmoji {
+    pub id: EmojiId,
+    pub name: str = "",
+    pub roles: Vec<RoleId> = [],
+    pub user: Option<User> = .None,
+    pub require_colons: bool = true,
+    pub managed: bool = false,
+    pub animated: bool = false,
+    pub available: bool = true,
+}
+
+pub fn CustomEmoji.emoji(e: CustomEmoji) -> Emoji { Emoji { id: .Some(e.id), name: .Some(e.name.clone()), animated: e.animated } }
+
+pub fn CustomEmoji.url(e: CustomEmoji, size: u64 = 128) -> str {
+    "$PICTURES/emojis/${e.id}.${if e.animated { "gif" } else { "png" }}?size=$size"
+}
+
+impl std.Show for CustomEmoji { fn show(x: Self, mut out: str) { std.Show.show(x.emoji(), mut out) } }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum StickerType { Standard, Guild, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum StickerFormat { Png, Apng, Lottie, Gif, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Sticker {
+    pub id: StickerId,
+    pub pack_id: Option<PackId> = .None,
+    pub name: str = "",
+    pub description: Option<str> = .None,
+    pub tags: str = "",
+    pub r#type: StickerType = .Guild,
+    pub format_type: StickerFormat = .Png,
+    pub available: bool = true,
+    pub guild_id: Option<GuildId> = .None,
+    pub user: Option<User> = .None,
+    pub sort_value: Option<u64> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct StickerItem { pub id: StickerId, pub name: str = "", pub format_type: StickerFormat = .Png }
+
+@derive(Eq, std.Json)
+pub struct StickerPack {
+    pub id: PackId,
+    pub stickers: Vec<Sticker> = [],
+    pub name: str = "",
+    pub sku_id: Option<SkuId> = .None,
+    pub cover_sticker_id: Option<StickerId> = .None,
+    pub description: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct Sound {
+    pub sound_id: SoundId,
+    pub name: str = "",
+    pub volume: f64 = 1.0,
+    pub emoji_id: Option<EmojiId> = .None,
+    pub emoji_name: Option<str> = .None,
+    pub guild_id: Option<GuildId> = .None,
+    pub available: bool = true,
+    pub user: Option<User> = .None,
+}

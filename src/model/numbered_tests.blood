@@ -1,0 +1,9 @@
+namespace discordb
+
+test "a kind of channel is a number for Discord, and a new one is kept" {
+    for (kind, number) in [(ChannelType.Text, 0u64), (.Announcement, 5), (.AnnouncementThread, 10), (.Media, 16), (.Unknown(77), 77)] {
+        assert kind.number() == number && ChannelType.from_number(number) == kind
+        assert std.json.encode(kind) == "$number" && std.json.decode<ChannelType>("$number")? == kind
+    }
+    assert std.json.decode<Channel>(r#"{"id":"1"}"#)?.r#type == .Text
+}

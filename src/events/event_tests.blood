@@ -1,0 +1,14 @@
+namespace discordb
+
+@derive(Eq, Show, Event)
+@discordb.Event(name: "SOMETHING")
+struct SomethingTest { id: MessageId, count: u64 = 7, note: Option<str>, words: Vec<str> = [] }
+
+test "an event reads its fields, and forgives what is missing" {
+    assert SomethingTest.name() == "SOMETHING"
+    let few = SomethingTest.read(r#"{"id":"3","words":null,"new_field":{"a":[1]}}"#)?
+    assert few == SomethingTest { id: MessageId.new(3), note: .None }
+    let all = SomethingTest.read(r#"{"id":"3","count":1,"note":"x","words":["a"]}"#)?
+    assert all == SomethingTest { id: MessageId.new(3), count: 1, note: .Some("x"), words: ["a"] }
+    assert (try SomethingTest.read("{}")) is .Err(bad) && bad.field == .Some("id")
+}

@@ -1,0 +1,59 @@
+namespace discordb
+
+priv const NUMBERED_SHAPE: str = "a numbered type is an enum without fields, except the last variant: `Unknown(u64)`"
+
+@budget(max_steps: 200000000)
+pub fn discordb.internal.derive_numbered(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { numbered_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn numbered_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let std.meta.DefShape.Enum { variants, .. } = std.meta.def_info(s, s.target).shape else { fail refuse("", NUMBERED_SHAPE) }
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let this = s.trait_def
+    let json = std.meta.declared_use(s, "std.Json")?
+    let plain = std.meta.push_ty(mut b, .Scalar { kind: .U64 })
+    let writing: Vec<std.meta.MatchArm> = []
+    let reading: Vec<std.meta.MatchArm> = []
+    let next = std.meta.attr_int(std.meta.def_attrs(s, s.target), "first", 0)?
+    for i in 0..variants.len() {
+        let v = variants[i]
+        if i + 1 == variants.len() {
+            if v.name != "Unknown" || !v.positional || v.fields.len() != 1 { fail refuse(v.name, NUMBERED_SHAPE) }
+            let held = std.meta.variant_bind_pat(mut b, s.target, v.name, "n", v.fields)
+            let n = std.meta.local(mut b, "n0")
+            writing.push(std.meta.arm(mut b, held, n))
+            let given = std.meta.param(mut b, 0)
+            let other = std.meta.wild_pat(mut b)
+            let made = std.meta.positional_variant(mut b, s.target, v.name, [std.meta.FieldInit { name: "0", value: given }])
+            reading.push(std.meta.arm(mut b, other, made))
+            continue
+        }
+        if !v.fields.is_empty() { fail refuse(v.name, NUMBERED_SHAPE) }
+        let number = std.meta.attr_int(v.attrs, "is", next)?
+        if number < 0 || number < next && i > 0 { fail refuse(v.name, "the numbers go up") }
+        next = number + 1
+        let written = number.to_u64()
+        let variant = v.name.clone()
+        let target = s.target
+        let from = std.meta.push_pat(mut b, .Variant { ty: target, variant: variant.clone(), fields: [] })
+        writing.push(std.meta.arm(mut b, from, quote { $written }))
+        let to = std.meta.push_pat(mut b, .U64 { value: written })
+        reading.push(std.meta.arm(mut b, to, quote { $target.$variant {} }))
+    }
+    let p0 = std.meta.param(mut b, 0)
+    let p1 = std.meta.param(mut b, 1)
+    let p2 = std.meta.param(mut b, 2)
+    let number = std.meta.match_expr(mut b, p0, writing)
+    let from_number = std.meta.match_expr(mut b, p0, reading)
+    std.meta.items(b, [
+        implement(this, own, [("number", number), ("from_number", from_number)]),
+        implement(json, own, [
+            ("to_json", quote { $json.to_json::<$plain>($this.number::<$own>($p0), mut $p1, mut $p2) }),
+            ("from_json", quote { $this.from_number::<$own>($json.from_json_at::<$plain>($p0, mut $p1, 0)?) }),
+            ("from_json_at", quote { $this.from_number::<$own>($json.from_json_at::<$plain>($p0, mut $p1, $p2)?) }),
+            ("absent", quote { $this.from_number::<$own>($json.absent::<$plain>()?) }),
+        ]),
+    ])
+}

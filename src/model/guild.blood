@@ -1,0 +1,184 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum Notifications { AllMessages, OnlyMentions, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum MediaFilter { Off, MembersWithoutRoles, Everyone, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum Verification { Nothing, Low, Medium, High, VeryHigh, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum AgeLevel { Normal, Explicit, Safe, AgeRestricted, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Guild {
+    pub id: GuildId,
+    pub name: str = "",
+    pub icon: Option<str> = .None,
+    pub splash: Option<str> = .None,
+    pub discovery_splash: Option<str> = .None,
+    pub banner: Option<str> = .None,
+    pub description: Option<str> = .None,
+    pub owner: bool = false,
+    pub owner_id: Option<UserId> = .None,
+    pub permissions: Option<Permissions> = .None,
+    pub afk_channel_id: Option<ChannelId> = .None,
+    pub afk_timeout: u64 = 0,
+    pub widget_enabled: bool = false,
+    pub widget_channel_id: Option<ChannelId> = .None,
+    pub verification_level: Verification = .Nothing,
+    pub default_message_notifications: Notifications = .AllMessages,
+    pub explicit_content_filter: MediaFilter = .Off,
+    pub roles: Vec<Role> = [],
+    pub emojis: Vec<CustomEmoji> = [],
+    pub stickers: Vec<Sticker> = [],
+    pub features: Vec<str> = [],
+    pub mfa_level: u64 = 0,
+    pub application_id: Option<ApplicationId> = .None,
+    pub system_channel_id: Option<ChannelId> = .None,
+    pub system_channel_flags: u64 = 0,
+    pub rules_channel_id: Option<ChannelId> = .None,
+    pub public_updates_channel_id: Option<ChannelId> = .None,
+    pub safety_alerts_channel_id: Option<ChannelId> = .None,
+    pub max_members: Option<u64> = .None,
+    pub vanity_url_code: Option<str> = .None,
+    pub premium_tier: u64 = 0,
+    pub premium_subscription_count: Option<u64> = .None,
+    pub premium_progress_bar_enabled: bool = false,
+    pub preferred_locale: str = "",
+    pub approximate_member_count: Option<u64> = .None,
+    pub approximate_presence_count: Option<u64> = .None,
+    pub nsfw_level: AgeLevel = .Normal,
+    pub incidents_data: Option<Incidents> = .None,
+}
+
+pub fn Guild.icon_url(g: Guild, size: u64 = 256) -> Option<str> {
+    let .Some(hash) = g.icon else { return .None }
+    .Some("$PICTURES/icons/${g.id}/$hash.${picture_type(hash)}?size=$size")
+}
+
+pub fn Guild.banner_url(g: Guild, size: u64 = 1024) -> Option<str> {
+    let .Some(hash) = g.banner else { return .None }
+    .Some("$PICTURES/banners/${g.id}/$hash.${picture_type(hash)}?size=$size")
+}
+
+pub fn Guild.has_feature(g: Guild, name: str) -> bool { g.features.contains(name) }
+
+pub fn Guild.role(g: Guild, id: RoleId) -> Option<Role> {
+    for r in g.roles { if r.id == id { return .Some(r.clone()) } }
+    .None
+}
+
+@derive(Eq, std.Json)
+pub struct GuildPreview {
+    pub id: GuildId,
+    pub name: str = "",
+    pub icon: Option<str> = .None,
+    pub description: Option<str> = .None,
+    pub emojis: Vec<CustomEmoji> = [],
+    pub stickers: Vec<Sticker> = [],
+    pub features: Vec<str> = [],
+    pub approximate_member_count: u64 = 0,
+    pub approximate_presence_count: u64 = 0,
+}
+
+@derive(Eq, std.Json)
+pub struct Incidents {
+    pub invites_disabled_until: Option<Time> = .None,
+    pub dms_disabled_until: Option<Time> = .None,
+    pub dm_spam_detected_at: Option<Time> = .None,
+    pub raid_detected_at: Option<Time> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct Ban { pub user: User, pub reason: Option<str> = .None }
+
+@derive(Eq, std.Json)
+pub struct BulkBan { pub banned_users: Vec<UserId> = [], pub failed_users: Vec<UserId> = [] }
+
+@derive(Eq, std.Json)
+pub struct WelcomeScreen { pub description: Option<str> = .None, pub welcome_channels: Vec<WelcomeChannel> = [] }
+
+@derive(Eq, std.Json)
+pub struct WelcomeChannel {
+    pub channel_id: ChannelId,
+    pub description: str = "",
+    pub emoji_id: Option<EmojiId> = .None,
+    pub emoji_name: Option<str> = .None,
+}
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum OnboardingMode { DefaultChannels, ChannelsAndQuestions, Unknown(u64) }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum PromptType { MultipleChoice, Dropdown, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Onboarding {
+    pub guild_id: Option<GuildId> = .None,
+    pub prompts: Vec<OnboardingPrompt> = [],
+    pub default_channel_ids: Vec<ChannelId> = [],
+    pub enabled: bool = false,
+    pub mode: OnboardingMode = .DefaultChannels,
+}
+
+@derive(Eq, std.Json)
+pub struct OnboardingPrompt {
+    pub id: PromptId,
+    pub r#type: PromptType = .MultipleChoice,
+    pub options: Vec<PromptOption> = [],
+    pub title: str = "",
+    pub single_select: bool = false,
+    pub required: bool = false,
+    pub in_onboarding: bool = false,
+}
+
+@derive(Eq, std.Json)
+pub struct PromptOption {
+    pub id: Option<Snowflake> = .None,
+    pub channel_ids: Vec<ChannelId> = [],
+    pub role_ids: Vec<RoleId> = [],
+    pub emoji: Option<Emoji> = .None,
+    pub title: str = "",
+    pub description: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct WidgetSettings { pub enabled: bool = false, pub channel_id: Option<ChannelId> = .None }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum ExpireBehavior { RemoveRole, Kick, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct Integration {
+    pub id: IntegrationId,
+    pub name: str = "",
+    pub r#type: str = "",
+    pub enabled: bool = false,
+    pub syncing: bool = false,
+    pub role_id: Option<RoleId> = .None,
+    pub enable_emoticons: bool = false,
+    pub expire_behavior: Option<ExpireBehavior> = .None,
+    pub expire_grace_period: Option<u64> = .None,
+    pub user: Option<User> = .None,
+    pub account: IntegrationAccount = IntegrationAccount {},
+    pub synced_at: Option<Time> = .None,
+    pub subscriber_count: Option<u64> = .None,
+    pub revoked: bool = false,
+    pub application: Option<IntegrationApp> = .None,
+    pub scopes: Vec<str> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct IntegrationAccount { pub id: str = "", pub name: str = "" }
+
+@derive(Eq, std.Json)
+pub struct IntegrationApp {
+    pub id: ApplicationId,
+    pub name: str = "",
+    pub icon: Option<str> = .None,
+    pub description: str = "",
+    pub bot: Option<User> = .None,
+}

@@ -33,6 +33,7 @@ pub struct Member {
     pub user: Option<User> = .None,
     pub nick: Option<str> = .None,
     pub avatar: Option<str> = .None,
+    pub banner: Option<str> = .None,
     pub roles: Vec<RoleId> = [],
     pub joined_at: Option<Time> = .None,
     pub premium_since: Option<Time> = .None,
@@ -63,7 +64,26 @@ pub struct Role {
     pub permissions: Permissions = Permissions {},
     pub managed: bool = false,
     pub mentionable: bool = false,
+    pub tags: Option<RoleTags> = .None,
+    pub colors: Option<RoleColors> = .None,
     pub flags: u64 = 0,
 }
 
+@derive(Eq, std.Json)
+pub struct RoleTags { pub bot_id: Option<UserId> = .None, pub integration_id: Option<IntegrationId> = .None, pub subscription_listing_id: Option<SkuId> = .None }
+
+@derive(Eq, std.Json)
+pub struct RoleColors {
+    pub primary_color: u64 = 0,
+    @std.Json(omit_empty)
+    pub secondary_color: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub tertiary_color: Option<u64> = .None,
+}
+
 pub fn Role.mention(r: Role) -> str { r.id.mention() }
+
+pub fn Role.icon_url(r: Role, size: u64 = 256) -> Option<str> {
+    let .Some(hash) = r.icon else { return .None }
+    .Some("$PICTURES/role-icons/${r.id}/$hash.png?size=$size")
+}

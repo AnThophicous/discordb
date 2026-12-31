@@ -1,0 +1,33 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct PollText {
+    @std.Json(omit_empty)
+    pub text: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub emoji: Option<Emoji> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct PollAnswer { pub answer_id: u64 = 0, pub poll_media: PollText = PollText {} }
+
+@derive(Eq, std.Json)
+pub struct AnswerCount { pub id: u64, pub count: u64 = 0, pub me_voted: bool = false }
+
+@derive(Eq, std.Json)
+pub struct PollResults { pub is_finalized: bool = false, pub answer_counts: Vec<AnswerCount> = [] }
+
+@derive(Eq, std.Json)
+pub struct Poll {
+    pub question: PollText = PollText {},
+    pub answers: Vec<PollAnswer> = [],
+    pub expiry: Option<Time> = .None,
+    pub allow_multiselect: bool = false,
+    pub results: Option<PollResults> = .None,
+}
+
+pub fn Poll.votes(p: Poll, answer: u64) -> u64 {
+    let .Some(results) = p.results else { return 0 }
+    for c in results.answer_counts { if c.id == answer { return c.count } }
+    0
+}
