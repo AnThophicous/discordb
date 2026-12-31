@@ -1,0 +1,58 @@
+namespace discord_bot
+
+test "mentions are suppressed and user input survives JSON escaping" {
+    let content = "Olá, @everyone \"Dobraweb\"!\n<@42>"
+    let r = channel("111").post(Message.text(content).allow_user("42"))?
+    assert r.path == "/channels/111/messages"
+    assert r.method == .Post
+    let body = parse_data(r.body)?
+    assert string_field(body, "content") == content
+    let mentions = field(body, "allowed_mentions")
+    assert field(mentions, "parse").len() == 0
+    assert field(mentions, "users").at(0)?.as_str() == .Some("42")
+    assert field(mentions, "replied_user").as_bool() == .Some(false)
+}
+
+test "rich cards, buttons and select rows" {
+    let embed = Embed { title: "Status", color: .Some(0x336699) }.add("API", "OK", true)
+    let msg = Message.text("Escolha").embed(move embed)
+        .buttons([Button.success("ok", "Confirmar"), Button.link("https://discord.com/", "Abrir")])
+        .select(Menu { id: "menu" }.add("Suporte", "help"))
+    let obj = parse_data(msg.json()?)?
+    assert field(obj, "components").len() == 2
+    assert number_field(field(obj, "embeds").at(0)?, "color") == 0x336699
+    assert number_field(field(field(obj, "components").at(1)?, "components").at(0)?, "type") == 3
+}
+
+test "duplicate ids, invalid flags, invalid fields and long UTF-16 strings are refused" {
+    let dup = Message.text("x").buttons([Button.primary("x", "A"), Button.danger("x", "B")])
+    assert (try dup.json()).is_err()
+    assert (try channel("1").post(Message.text("x").private_reply())).is_err()
+    assert (try Message.text("x").embed(Embed { color: .Some(16777216) }).json()).is_err()
+    let text = ""
+    for _ in 0..1000 { text.push("🚀") }
+    assert (try Message.text(text).json()).is_ok()
+    text.push("!")
+    assert (try Message.text(text).json()).is_err()
+}
+
+test "ids are encoded as individual path segments, never absolute URLs" {
+    let r = Routes.list_message_reactions_by_emoji("42", "10", "x:1/2")?.param("after", "a b&c")
+    assert r.path == "/channels/42/messages/10/reactions/x%3A1%2F2?after=a%20b%26c"
+    assert (try Request.raw(.Get, "https://evil.invalid/")).is_err()
+    assert (try Request.raw(.Get, "//evil.invalid")).is_err()
+    assert (try Request.raw(.Get, "/../not-v10")).is_err()
+    assert (try Routes.get_guild("..")).is_err()
+}
+
+test "moderation, permissions and audit reasons" {
+    let g = guild("17")
+    let r = g.ban("22", 3600)?.reason("Spam / repetição")?
+    assert r.method == .Put && r.path == "/guilds/17/bans/22"
+    assert r.audit_reason == "Spam%20%2F%20repeti%C3%A7%C3%A3o"
+    assert g.member("22").add_role("34")?.path == "/guilds/17/members/22/roles/34"
+    assert (try g.ban("22", 604801)).is_err()
+    assert permitted(PERM_ADMINISTRATOR, PERM_SEND_MESSAGES)
+    assert !permitted(PERM_SEND_MESSAGES, PERM_BAN_MEMBERS)
+    assert (try channel("1").overwrite("2", false, 1, 1)).is_err()
+}

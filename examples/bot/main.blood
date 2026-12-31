@@ -1,0 +1,110 @@
+namespace demo
+
+layer Network = {
+    http.DnsLookup,
+    tls.awslc.Sys,
+    tls.awslc.Live,
+    std.tasks.PoolTasks,
+    http.Client.Live
+}
+
+fn output(text: str) needs { std.sys.Stdio } fails { discord_bot.Error } {
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => fail discord_bot.Error.Invalid("saída do terminal") }
+}
+
+fn demo_event(kind: u64, data: str) -> discord_bot.Context fails { discord_bot.Error } {
+    let body = "{\"id\":\"11\",\"application_id\":\"22\",\"guild_id\":\"33\",\"token\":\"offline\",\"type\":$kind,\"data\":$data}"
+    let ctx = discord_bot.Context.parse("INTERACTION_CREATE", body)?
+    ctx.latency_ms = .Some(42)
+    ctx
+}
+
+fn simulate() needs { discord_bot.Handler, std.sys.Stdio, http.Client, http.ClientStubCtrl, std.sys.Clock, std.sys.Random } fails { discord_bot.Error } {
+    output("blood-discord ${discord_bot.VERSION} • simulação local, sem rede\n")?
+    let fixtures = [
+        ("/ping", demo_event(2, r#"{"type":1,"name":"ping"}"#)?),
+        ("/painel", demo_event(2, r#"{"type":1,"name":"painel"}"#)?),
+        ("botão", demo_event(3, r#"{"component_type":2,"custom_id":"form"}"#)?),
+        ("formulário", demo_event(5, r#"{"custom_id":"apresentacao","components":[{"type":18,"component":{"type":4,"custom_id":"nome","value":"Brenno"}}]}"#)?),
+        ("menu", demo_event(3, r#"{"component_type":3,"custom_id":"ajuda","values":["servidor"]}"#)?),
+        ("autocomplete", demo_event(4, r#"{"name":"ajuda","options":[{"type":3,"name":"comando","focused":true,"value":"p"}]}"#)?),
+        ("/servidor", demo_event(2, r#"{"type":1,"name":"servidor"}"#)?),
+    ]
+    http.ClientStubCtrl.on_post("/api/v10/interactions/11/offline/callback", 204, "")
+    http.ClientStubCtrl.on_get("/api/v10/guilds/33", 200, r#"{"name":"DobraWeb"}"#)
+    http.ClientStubCtrl.on_patch("/api/v10/webhooks/22/offline/messages/@original", 200, "{}")
+    let client = discord_bot.Client.new("fixture-only")?
+    for fixture in fixtures {
+        let (label, ctx) = fixture
+        let outcome = client.handle(ctx)?
+        let calls = http.ClientStubCtrl.requests()
+        if outcome.requests == 0 || calls.is_empty() { fail discord_bot.Error.Protocol("simulação sem resposta") }
+        let last = calls[calls.len() - 1].clone()
+        let result = if last.body is .Json { data } { data.clone() } else { "" }
+        let count = if outcome.requests == 1 { "1 requisição simulada" } else { "${outcome.requests} requisições simuladas" }
+        output("$label • $count\n$result\n")?
+    }
+}
+
+fn required(name: str) -> str needs { std.sys.Env } fails { discord_bot.Error } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.is_empty() { fail discord_bot.Error.Invalid("defina $name") }
+    value
+}
+
+fn register_commands() needs { std.sys.Env, std.sys.Stdio, http.Client, std.sys.Clock, std.sys.Random }
+    fails { discord_bot.Error } {
+    let app = required("DISCORD_APPLICATION_ID")?
+    let guild = required("DISCORD_GUILD_ID")?
+    let requests = discord_bot.register(commands(), app, guild)?
+    let api = discord_bot.Client.from_env()?
+    for request in requests {
+        let res = api.execute(request)?
+        output("Comando registrado no servidor $guild • HTTP ${res.status}\n")?
+    }
+}
+
+fn describe(err: discord_bot.Error) -> str {
+    match err {
+        .Unauthorized => "Defina DISCORD_TOKEN com um token de bot válido.",
+        .Invalid(detail) => "Entrada inválida • $detail",
+        .Gateway { code: 4004 } => "O Discord rejeitou o token do bot.",
+        .Gateway { code: 4014 } => "Confira as intents habilitadas no Discord Developer Portal.",
+        .Network => "Falha na conexão com o Discord. Confira a rede, o DNS e o TLS.",
+        .Exhausted => "O limite de tentativas de conexão foi atingido.",
+        .Api { status, code } => "Discord HTTP $status • código $code",
+        _ => "$err",
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, MyBot } {
+        let args = std.os.args()
+        let mode = if args.is_empty() { "demo" } else { args[0].clone() }
+        try {
+            match mode {
+                "demo" => { provide { http.Client.Stub(.empty()) } { simulate()? } },
+                "commands" => {
+                    for cmd in commands() { output("${cmd.json()?}\n")? }
+                },
+                "probe" => {
+                    provide { Network } {
+                        let p = discord_bot.probe()?
+                        output("Discord HTTP ${p.http_status} • ${p.origin} • HELLO ${p.heartbeat_ms} ms\n")?
+                    }
+                },
+                "register" => { provide { Network } { register_commands()? } },
+                "run" => {
+                    provide { Network } {
+                        let status = discord_bot.Presence { activity: .Watching, text: "/painel" }
+                        discord_bot.Bot { presence: .Some(move status) }.run()?
+                    }
+                },
+                _ => fail discord_bot.Error.Invalid("use demo, commands, probe, register ou run"),
+            }
+            0u8
+        } catch {
+            e => { std.sys.Stdio.eprintln(describe(e)); 1u8 }
+        }
+    }
+}

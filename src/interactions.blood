@@ -1,0 +1,81 @@
+namespace discord_bot
+
+fn token(c: Context) -> str fails { Error } {
+    let value = string_field(c.data, "token")
+    if c.event != "INTERACTION_CREATE" || value.is_empty() { fail Error.Invalid("interaction token") }
+    value
+}
+
+fn callback(c: Context, kind: u64, json: str) -> Request fails { Error } {
+    ensure_id(c.interaction_id)?
+    let ok = match kind {
+        1 => c.interaction_type == 1,
+        4 | 5 => c.interaction_type == 2 || c.interaction_type == 3 || c.interaction_type == 5,
+        6 | 7 => c.interaction_type == 3 || (c.interaction_type == 5 && !c.message_id.is_empty()),
+        8 => c.interaction_type == 4,
+        9 => c.interaction_type == 2 || c.interaction_type == 3,
+        _ => false,
+    }
+    if !ok { fail Error.Invalid("interaction callback type") }
+    let f = Fields {}
+    f.num("type", kind)
+    if !json.is_empty() { f.raw("data", json) }
+    Routes.create_interaction_response(c.interaction_id, token(c)?, f.json())?
+}
+
+pub fn Context.reply(c: Context, content: str) -> Request fails { Error } {
+    c.respond(Message.text(content))?
+}
+
+pub fn Context.whisper(c: Context, content: str) -> Request fails { Error } {
+    c.respond(Message.text(content).private_reply())?
+}
+
+pub fn Context.respond(c: Context, move message: Message) -> Request fails { Error } {
+    if c.kind == .Message {
+        ensure_id(c.message_id)?
+        return c.channel().post(message.reply_to(c.message_id))?
+    }
+    if !message.reference.is_empty() { fail Error.Invalid("interaction reference") }
+    callback(c, 4, message.json()?)?
+}
+
+pub fn Context.defer_reply(c: Context, ephemeral: bool = false) -> Request fails { Error } {
+    callback(c, 5, if ephemeral { "{\"flags\":64}" } else { "" })?
+}
+pub fn Context.defer_update(c: Context) -> Request fails { Error } { callback(c, 6, "")? }
+pub fn Context.update(c: Context, message: Message) -> Request fails { Error } {
+    if message.ephemeral || !message.reference.is_empty() { fail Error.Invalid("component update flags") }
+    callback(c, 7, message.json()?)?
+}
+pub fn Context.modal(c: Context, form: Modal) -> Request fails { Error } {
+    callback(c, 9, form.json()?)?
+}
+pub fn Context.suggest(c: Context, choices: Vec<Choice>) -> Request fails { Error } {
+    callback(c, 8, "{\"choices\":${choice_list(choices, 0)?}}")?
+}
+
+pub fn Context.followup(c: Context, message: Message) -> Request fails { Error } {
+    ensure_id(c.application_id)?
+    Routes.execute_webhook(c.application_id, token(c)?, message.json()?)?
+}
+pub fn Context.edit_original(c: Context, message: Message) -> Request fails { Error } {
+    ensure_id(c.application_id)?
+    if message.ephemeral { fail Error.Invalid("cannot change ephemeral state") }
+    Routes.update_original_webhook_message(c.application_id, token(c)?, message.json()?)?
+}
+pub fn Context.delete_original(c: Context) -> Request fails { Error } {
+    ensure_id(c.application_id)?
+    Routes.delete_original_webhook_message(c.application_id, token(c)?)?
+}
+pub fn Context.edit_followup(c: Context, id: str, message: Message) -> Request fails { Error } {
+    ensure_id(c.application_id)?
+    ensure_id(id)?
+    let path = WebhookMessagePath { webhook_id: c.application_id.clone(), webhook_token: token(c)?, message_id: id.clone() }
+    Routes.update_webhook_message(path, message.json()?)?
+}
+pub fn Context.delete_followup(c: Context, id: str) -> Request fails { Error } {
+    ensure_id(c.application_id)?
+    ensure_id(id)?
+    Routes.delete_webhook_message(c.application_id, token(c)?, id)?
+}

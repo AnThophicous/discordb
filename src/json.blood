@@ -1,0 +1,34 @@
+namespace discord_bot
+
+// Raw fragments come from the serializers in this package. Never interpolate user text as JSON.
+struct Fields { items: Vec<str> = [] }
+
+fn Fields.raw(mut f: Fields, name: str, json: str) {
+    f.items.push("${quote(name)}:$json")
+}
+
+fn Fields.string(mut f: Fields, name: str, value: str) { f.raw(name, quote(value)) }
+
+fn Fields.optional(mut f: Fields, name: str, value: str) {
+    if !value.is_empty() { f.string(name, value) }
+}
+
+fn Fields.num(mut f: Fields, name: str, value: u64) { f.raw(name, "$value") }
+fn Fields.flag(mut f: Fields, name: str, value: bool) { f.raw(name, if value { "true" } else { "false" }) }
+fn Fields.list(mut f: Fields, name: str, items: Vec<str>) { f.raw(name, array_json(items)) }
+fn Fields.json(f: Fields) -> str { "{${std.text.join(f.items, ",")}}" }
+fn array_json(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+fn ensure_id(id: str) fails { Error } {
+    if id.is_empty() || id.len() > 20 || id.starts_with("0") { fail Error.Invalid("snowflake") }
+    if (std.num.parse_u64(id) ?? 0) == 0 { fail Error.Invalid("snowflake") }
+    for i in 0..id.len() {
+        if id.byte(i) < '0' || id.byte(i) > '9' { fail Error.Invalid("snowflake") }
+    }
+}
+
+fn claim(mut ids: Vec<str>, id: str) fails { Error } {
+    require_size(id, 1, 100, "custom_id")?
+    if ids.contains(id) { fail Error.Invalid("duplicate custom_id") }
+    ids.push(id.clone())
+}

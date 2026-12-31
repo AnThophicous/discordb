@@ -1,0 +1,83 @@
+namespace discord_bot
+
+@derive(Copy, Eq, Show)
+pub enum Method { Get, Post, Patch, Put, Delete, Head }
+
+@derive(Copy, Eq)
+pub enum Auth { Bot, Public, OAuth2 }
+
+/// A file part of a multipart/form-data upload. Name is the field name on the wire.
+pub struct Upload {
+    pub name: str
+    pub filename: str
+    pub bytes: Vec<u8>
+    pub mime: str = "application/octet-stream"
+}
+
+/// A request is inert until executed. Paths for webhooks and callbacks may contain secrets.
+pub struct Request {
+    pub method: Method
+    pub path: str
+    pub body: str = ""
+    pub auth: Auth = .Bot
+    pub audit_reason: str = ""
+    pub operation: str = "custom"
+    pub files: Vec<Upload> = []
+    pub fields: Vec<(str, str)> = []
+}
+
+@derive(Copy)
+pub struct Routes {}
+
+fn valid_path(s: str) -> bool {
+    if !s.starts_with("/") || s.starts_with("//") || s.contains("\\") || s.contains("#") { return false }
+    for i in 0..s.len() {
+        if s.byte(i) <= 32 || s.byte(i) == 127 { return false }
+    }
+    for seg in s.split("?")[0].split("/") {
+        let name = std.text.ascii_lower_str(seg).replace("%2e", ".")
+        if name == "." || name == ".." { return false }
+    }
+    true
+}
+
+fn segment(s: str) -> str fails { Error } {
+    if s.is_empty() || s == "." || s == ".." { fail Error.Invalid("path segment") }
+    if s == "@me" || s == "@original" { return s.clone() }
+    part(s)
+}
+
+fn route(method: Method, path: str, body: str, auth: Auth, operation: str) -> Request fails { Error } {
+    if !valid_path(path) { fail Error.Invalid("API path") }
+    if !body.is_empty() {
+        let _ = parse_data(body)?
+    }
+    Request { method, path: path.clone(), body: body.clone(), auth, operation: operation.clone() }
+}
+
+/// Only paths under https://discord.com/api/v10 are accepted.
+pub fn Request.raw(method: Method, path: str, body: str = "", auth: Auth = .Bot) -> Request fails { Error } {
+    route(method, path, body, auth, "custom")?
+}
+
+pub fn Request.param(move r: Request, name: str, value: str) -> Request {
+    let sep = if r.path.contains("?") { "&" } else { "?" }
+    r.path.push("$sep${part(name)}=${part(value)}")
+    r
+}
+
+pub fn Request.reason(move r: Request, text: str) -> Request fails { Error } {
+    require_size(text, 1, 512, "audit log reason")?
+    r.audit_reason = part(text)
+    r
+}
+
+pub fn Request.attach(move r: Request, move file: Upload) -> Request {
+    r.files.push(move file)
+    r
+}
+
+pub fn Request.form(move r: Request, name: str, value: str) -> Request {
+    r.fields.push((name.clone(), value.clone()))
+    r
+}

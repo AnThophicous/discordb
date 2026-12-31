@@ -1,0 +1,96 @@
+namespace discord_bot
+
+pub struct Guild { pub id: str }
+pub struct Member { pub guild_id: str, pub user_id: str }
+pub struct Role { pub guild_id: str, pub id: str }
+
+pub fn guild(id: str) -> Guild { Guild { id: id.clone() } }
+pub fn permitted(bits: u64, required: u64) -> bool {
+    (bits & PERM_ADMINISTRATOR) != 0 || (bits & required) == required
+}
+
+pub fn Guild.get(g: Guild) -> Request fails { Error } { Routes.get_guild(g.id)? }
+pub fn Guild.member(g: Guild, id: str) -> Member { Member { guild_id: g.id.clone(), user_id: id.clone() } }
+pub fn Guild.role(g: Guild, id: str) -> Role { Role { guild_id: g.id.clone(), id: id.clone() } }
+pub fn Guild.members(g: Guild, limit: u64 = 100, after: str = "") -> Request fails { Error } {
+    if limit == 0 || limit > 1000 { fail Error.Invalid("member limit") }
+    let req = Routes.list_guild_members(g.id)?.param("limit", "$limit")
+    if !after.is_empty() { return req.param("after", after) }
+    req
+}
+pub fn Guild.channels(g: Guild) -> Request fails { Error } { Routes.list_guild_channels(g.id)? }
+pub fn Guild.roles(g: Guild) -> Request fails { Error } { Routes.list_guild_roles(g.id)? }
+pub fn Guild.audit(g: Guild, limit: u64 = 50) -> Request fails { Error } {
+    if limit == 0 || limit > 100 { fail Error.Invalid("audit limit") }
+    Routes.list_guild_audit_log_entries(g.id)?.param("limit", "$limit")
+}
+
+pub fn Guild.create_channel(g: Guild, name: str, kind: u64 = 0, parent: str = "") -> Request fails { Error } {
+    require_size(name, 1, 100, "channel name")?
+    let f = Fields {}
+    f.string("name", name)
+    f.num("type", kind)
+    if !parent.is_empty() { ensure_id(parent)?; f.string("parent_id", parent) }
+    Routes.create_guild_channel(g.id, f.json())?
+}
+pub fn Guild.create_role(g: Guild, name: str, permissions: u64 = 0) -> Request fails { Error } {
+    require_size(name, 1, 100, "role name")?
+    Routes.create_guild_role(g.id, "{\"name\":${quote(name)},\"permissions\":\"$permissions\"}")?
+}
+pub fn Guild.ban(g: Guild, user_id: str, delete_message_seconds: u64 = 0) -> Request fails { Error } {
+    if delete_message_seconds > 604800 { fail Error.Invalid("ban history") }
+    ensure_id(user_id)?
+    Routes.ban_user_from_guild(g.id, user_id, "{\"delete_message_seconds\":$delete_message_seconds}")?
+}
+pub fn Guild.unban(g: Guild, user_id: str) -> Request fails { Error } {
+    ensure_id(user_id)?
+    Routes.unban_user_from_guild(g.id, user_id, "{}")?
+}
+pub fn Guild.kick(g: Guild, user_id: str) -> Request fails { Error } {
+    ensure_id(user_id)?
+    Routes.delete_guild_member(g.id, user_id)?
+}
+pub fn Member.get(m: Member) -> Request fails { Error } { Routes.get_guild_member(m.guild_id, m.user_id)? }
+pub fn Member.add_role(m: Member, role_id: str) -> Request fails { Error } {
+    Routes.add_guild_member_role(m.guild_id, m.user_id, role_id)?
+}
+pub fn Member.remove_role(m: Member, role_id: str) -> Request fails { Error } {
+    Routes.delete_guild_member_role(m.guild_id, m.user_id, role_id)?
+}
+pub fn Member.nickname(m: Member, name: str) -> Request fails { Error } {
+    require_size(name, 0, 32, "nickname")?
+    let nick = if name.is_empty() { "null" } else { quote(name) }
+    Routes.update_guild_member(m.guild_id, m.user_id, "{\"nick\":$nick}")?
+}
+pub fn Member.timeout(m: Member, seconds: u64) -> Request needs { std.sys.Clock } fails { Error } {
+    if seconds == 0 { return m.clear_timeout()? }
+    if seconds > 2419200 { fail Error.Invalid("timeout exceeds 28 days") }
+    let until = std.time.add(std.sys.Clock.wall(), std.time.seconds(seconds.to_i64())) catch {
+        std.Overflow {} => fail Error.Invalid("timestamp overflow")
+    }
+    Routes.update_guild_member(m.guild_id, m.user_id, "{\"communication_disabled_until\":${quote(std.time.format_rfc3339(until))}}")?
+}
+pub fn Member.clear_timeout(m: Member) -> Request fails { Error } {
+    Routes.update_guild_member(m.guild_id, m.user_id, "{\"communication_disabled_until\":null}")?
+}
+pub fn Member.voice(m: Member, channel_id: str) -> Request fails { Error } {
+    if !channel_id.is_empty() { ensure_id(channel_id)? }
+    let target = if channel_id.is_empty() { "null" } else { quote(channel_id) }
+    Routes.update_guild_member(m.guild_id, m.user_id, "{\"channel_id\":$target}")?
+}
+
+pub fn Role.permissions(r: Role, bits: u64) -> Request fails { Error } {
+    Routes.update_guild_role(r.guild_id, r.id, "{\"permissions\":\"$bits\"}")?
+}
+pub fn Role.rename(r: Role, name: str) -> Request fails { Error } {
+    require_size(name, 1, 100, "role name")?
+    Routes.update_guild_role(r.guild_id, r.id, "{\"name\":${quote(name)}}")?
+}
+pub fn Role.delete(r: Role) -> Request fails { Error } {
+    Routes.delete_guild_role(r.guild_id, r.id)?
+}
+pub fn Channel.overwrite(c: Channel, id: str, member: bool, allow: u64, deny: u64) -> Request fails { Error } {
+    if (allow & deny) != 0 { fail Error.Invalid("conflicting permission bits") }
+    let kind: u64 = if member { 1 } else { 0 }
+    Routes.set_channel_permission_overwrite(c.id, id, "{\"type\":$kind,\"allow\":\"$allow\",\"deny\":\"$deny\"}")?
+}

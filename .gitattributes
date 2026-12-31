@@ -1,0 +1,4 @@
+*.blood text eol=lf
+*.md text eol=lf
+src/routes.blood linguist-generated=true
+docs/routes.md linguist-generated=true

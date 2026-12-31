@@ -1,0 +1,9 @@
+Package {
+    name: "discord_bot"
+    version: "0.1.0"
+    src: "src"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}

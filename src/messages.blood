@@ -1,0 +1,187 @@
+namespace discord_bot
+
+pub struct EmbedField { pub name: str, pub value: str, pub inline: bool = false }
+
+pub struct Embed {
+    pub title: str = ""
+    pub description: str = ""
+    pub color: Option<u64> = .None
+    pub url: str = ""
+    pub image: str = ""
+    pub thumbnail: str = ""
+    pub footer: str = ""
+    pub author: str = ""
+    pub fields: Vec<EmbedField> = []
+}
+
+pub fn Embed.add(move e: Embed, name: str, value: str, inline: bool = false) -> Embed {
+    e.fields.push(EmbedField { name: name.clone(), value: value.clone(), inline })
+    e
+}
+
+fn Embed.encode(e: Embed, mut total: u64) -> str fails { Error } {
+    require_size(e.title, 0, 256, "embed title")?
+    require_size(e.description, 0, 4096, "embed description")?
+    require_size(e.author, 0, 256, "embed author")?
+    require_size(e.footer, 0, 2048, "embed footer")?
+    total += units(e.title) + units(e.description) + units(e.author) + units(e.footer)
+    let f = Fields {}
+    f.optional("title", e.title)
+    f.optional("description", e.description)
+    f.optional("url", e.url)
+    if !e.author.is_empty() { f.raw("author", "{\"name\":${quote(e.author)}}") }
+    if !e.footer.is_empty() { f.raw("footer", "{\"text\":${quote(e.footer)}}") }
+    if !e.image.is_empty() { f.raw("image", "{\"url\":${quote(e.image)}}") }
+    if !e.thumbnail.is_empty() { f.raw("thumbnail", "{\"url\":${quote(e.thumbnail)}}") }
+    if e.color is .Some(code) {
+        if code > 0xffffff { fail Error.Invalid("embed color") }
+        f.num("color", code)
+    }
+    if e.fields.len() > 25 { fail Error.Invalid("embed fields") }
+    let items: Vec<str> = []
+    for detail in e.fields {
+        require_size(detail.name, 1, 256, "embed field name")?
+        require_size(detail.value, 1, 1024, "embed field value")?
+        total += units(detail.name) + units(detail.value)
+        let row = Fields {}
+        row.string("name", detail.name)
+        row.string("value", detail.value)
+        row.flag("inline", detail.inline)
+        items.push(row.json())
+    }
+    if total > 6000 { fail Error.Invalid("combined embed length") }
+    if !items.is_empty() { f.list("fields", items) }
+    if f.items.is_empty() { fail Error.Invalid("empty embed") }
+    f.json()
+}
+
+/// Mentions are opt-in, including replies. No global @everyone or @here by default.
+pub struct Message {
+    pub content: str = ""
+    pub embeds: Vec<Embed> = []
+    pub rows: Vec<Row> = []
+    pub users: Vec<str> = []
+    pub roles: Vec<str> = []
+    pub reference: str = ""
+    pub silent: bool = false
+    pub ephemeral: bool = false
+    pub suppress_embeds: bool = false
+    pub clear_rows: bool = false
+    pub clear_embeds: bool = false
+}
+
+pub fn Message.text(text: str) -> Message { Message { content: text.clone() } }
+pub fn Message.embed(move m: Message, move e: Embed) -> Message { m.embeds.push(move e); m }
+pub fn Message.buttons(move m: Message, move buttons: Vec<Button>) -> Message {
+    m.rows.push(Row.Buttons(move buttons))
+    m
+}
+pub fn Message.select(move m: Message, move menu: Menu) -> Message {
+    m.rows.push(Row.Select(move menu))
+    m
+}
+pub fn Message.private_reply(move m: Message) -> Message { m.ephemeral = true; m }
+pub fn Message.reply_to(move m: Message, id: str) -> Message { m.reference = id.clone(); m }
+pub fn Message.allow_user(move m: Message, id: str) -> Message { m.users.push(id.clone()); m }
+pub fn Message.allow_role(move m: Message, id: str) -> Message { m.roles.push(id.clone()); m }
+
+pub fn Message.json(m: Message) -> str fails { Error } {
+    require_size(m.content, 0, 2000, "message content")?
+    if m.embeds.len() > 10 || m.rows.len() > 5 { fail Error.Invalid("message size") }
+    if m.content.is_empty() && m.embeds.is_empty() && m.rows.is_empty() && !m.clear_rows && !m.clear_embeds {
+        fail Error.Invalid("empty message")
+    }
+    if m.users.len() > 100 || m.roles.len() > 100 { fail Error.Invalid("allowed mentions") }
+    for id in m.users { ensure_id(id)? }
+    for id in m.roles { ensure_id(id)? }
+    let mentions = Fields {}
+    mentions.raw("parse", "[]")
+    mentions.flag("replied_user", false)
+    if !m.users.is_empty() { mentions.raw("users", std.json.encode(m.users)) }
+    if !m.roles.is_empty() { mentions.raw("roles", std.json.encode(m.roles)) }
+    let f = Fields {}
+    f.optional("content", m.content)
+    f.raw("allowed_mentions", mentions.json())
+    if !m.reference.is_empty() {
+        ensure_id(m.reference)?
+        f.raw("message_reference", "{\"message_id\":${quote(m.reference)}}")
+    }
+    let flags: u64 = 0
+    if m.silent { flags += 4096 }
+    if m.ephemeral { flags += 64 }
+    if m.suppress_embeds { flags += 4 }
+    if flags != 0 { f.num("flags", flags) }
+    let embeds: Vec<str> = []
+    let total: u64 = 0
+    for e in m.embeds { embeds.push(e.encode(mut total)?) }
+    if !embeds.is_empty() || m.clear_embeds { f.list("embeds", embeds) }
+    let rows: Vec<str> = []
+    let ids: Vec<str> = []
+    for row in m.rows { rows.push(row.encode(mut ids)?) }
+    if !rows.is_empty() || m.clear_rows { f.list("components", rows) }
+    f.json()
+}
+
+pub struct Channel { pub id: str }
+pub struct MessageRef { pub channel_id: str, pub id: str }
+
+pub fn channel(id: str) -> Channel { Channel { id: id.clone() } }
+pub fn Channel.message(c: Channel, id: str) -> MessageRef {
+    MessageRef { channel_id: c.id.clone(), id: id.clone() }
+}
+pub fn Channel.send(c: Channel, text: str) -> Request fails { Error } {
+    c.post(Message.text(text))?
+}
+pub fn Channel.post(c: Channel, message: Message) -> Request fails { Error } {
+    if message.ephemeral || message.clear_rows || message.clear_embeds { fail Error.Invalid("channel message flags") }
+    Routes.create_message(c.id, message.json()?)?
+}
+pub fn Channel.typing(c: Channel) -> Request fails { Error } { Routes.trigger_typing_indicator(c.id)? }
+pub fn Channel.history(c: Channel, limit: u64 = 50, before: str = "") -> Request fails { Error } {
+    if limit == 0 || limit > 100 { fail Error.Invalid("history limit") }
+    let r = Routes.list_messages(c.id)?.param("limit", "$limit")
+    if !before.is_empty() { return r.param("before", before) }
+    r
+}
+pub fn Channel.thread(c: Channel, name: str, private_thread: bool = false) -> Request fails { Error } {
+    require_size(name, 1, 100, "thread name")?
+    let kind: u64 = if private_thread { 12 } else { 11 }
+    Routes.create_thread(c.id, "{\"name\":${quote(name)},\"type\":$kind}")?
+}
+pub fn Channel.rename(c: Channel, name: str) -> Request fails { Error } {
+    require_size(name, 1, 100, "channel name")?
+    Routes.update_channel(c.id, "{\"name\":${quote(name)}}")?
+}
+pub fn MessageRef.get(m: MessageRef) -> Request fails { Error } {
+    Routes.get_message(m.channel_id, m.id)?
+}
+pub fn MessageRef.edit(m: MessageRef, message: Message) -> Request fails { Error } {
+    if message.ephemeral || !message.reference.is_empty() { fail Error.Invalid("edit flags") }
+    Routes.update_message(m.channel_id, m.id, message.json()?)?
+}
+pub fn MessageRef.reply(m: MessageRef, text: str) -> Request fails { Error } {
+    channel(m.channel_id).post(Message.text(text).reply_to(m.id))?
+}
+pub fn MessageRef.delete(m: MessageRef) -> Request fails { Error } {
+    Routes.delete_message(m.channel_id, m.id)?
+}
+pub fn MessageRef.pin(m: MessageRef) -> Request fails { Error } {
+    Routes.create_pin(m.channel_id, m.id)?
+}
+pub fn MessageRef.unpin(m: MessageRef) -> Request fails { Error } {
+    Routes.delete_pin(m.channel_id, m.id)?
+}
+pub fn MessageRef.react(m: MessageRef, emoji: str) -> Request fails { Error } {
+    Routes.add_my_message_reaction(m.channel_id, m.id, emoji)?
+}
+pub fn MessageRef.unreact(m: MessageRef, emoji: str) -> Request fails { Error } {
+    Routes.delete_my_message_reaction(m.channel_id, m.id, emoji)?
+}
+pub fn MessageRef.thread(m: MessageRef, name: str) -> Request fails { Error } {
+    require_size(name, 1, 100, "thread name")?
+    Routes.create_thread_from_message(m.channel_id, m.id, "{\"name\":${quote(name)}}")?
+}
+pub fn open_dm(user_id: str) -> Request fails { Error } {
+    ensure_id(user_id)?
+    Routes.create_dm("{\"recipient_id\":${quote(user_id)}}")?
+}

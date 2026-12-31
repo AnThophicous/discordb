@@ -1,0 +1,91 @@
+namespace discord_bot
+
+const HELLO: str = r#"{"op":10,"d":{"heartbeat_interval":40000}}"#
+const READY: str = r#"{"op":0,"s":0,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"wss://gateway-us-east1-b.discord.gg","user":{"id":"123"}}}"#
+
+fn active_session() -> Session fails { Error } {
+    let s = Session {}
+    let _ = s.receive(HELLO, 0)?
+    let _ = s.receive(READY, 10)?
+    s
+}
+
+test "Hello, Identify, jitter, heartbeat, ACK and missing ACK" {
+    let s = Session {}
+    assert s.receive(HELLO, 100, 125)? is .Hello
+    assert s.interval_ms == 40_000 && s.next_beat_ms == 5_100
+    assert s.tick(5099) is .Ignore && s.tick(5100) is .Heartbeat
+    let cfg = Bot { shard_id: 1, shard_count: 3, presence: .Some(Presence { activity: .Watching, text: "testes" }) }
+    let request = parse_data(authenticate(s, cfg, "bot")?)?
+    let data = field(request, "d")
+    assert number_field(request, "op") == 2 && number_field(data, "intents") == 1
+    assert entry(field(data, "shard"), 0).as_u64() == .Some(1)
+    assert string_field(field(data, "presence"), "status") == "online"
+    assert s.heartbeat(5100)? == "{\"op\":1,\"d\":null}"
+    assert s.receive("{\"op\":11}", 5120)? is .Ignore
+    assert s.latency_ms == .Some(20)
+    assert s.tick(45_100) is .Heartbeat
+    let _ = s.heartbeat(45_100)?
+    assert s.tick(85_100) is .Reconnect
+}
+
+test "READY, heartbeat on demand and RESUME include the latest sequence" {
+    let s = active_session()?
+    assert s.ready && s.resumable() && s.sequence == .Some(0)
+    assert s.receive(r#"{"op":0,"t":"MESSAGE_CREATE","s":78,"d":{"id":"8","content":"olá"}}"#, 20)? is .Dispatch(_)
+    assert s.receive("{\"op\":1}", 21)? is .Heartbeat
+    assert s.heartbeat(21)? == "{\"op\":1,\"d\":78}"
+    assert s.receive("{\"op\":7}", 22)? is .Reconnect
+    s.disconnected()?
+    assert !s.ready && s.resumable() && s.interval_ms == 0
+    assert s.url() == "wss://gateway-us-east1-b.discord.gg/?v=10&encoding=json"
+    let _ = s.receive(HELLO, 50)?
+    let resume = parse_data(authenticate(s, Bot {}, "fixture")?)?
+    assert number_field(resume, "op") == 6
+    let d = field(resume, "d")
+    assert string_field(d, "session_id") == "abc" && number_field(d, "seq") == 78
+    assert s.receive(r#"{"op":0,"t":"RESUMED","s":79,"d":{}}"#, 51)? is .Dispatch(_)
+    assert s.ready
+}
+
+test "invalidated session, recoverable and fatal closes" {
+    let s = active_session()?
+    assert s.receive(r#"{"op":9,"d":true}"#, 11)? is .Reconnect && s.resumable()
+    assert s.receive(r#"{"op":9,"d":false}"#, 12)? is .Reconnect && !s.resumable()
+    assert s.url() == "wss://gateway.discord.gg/?v=10&encoding=json"
+    for code in [4007u16, 4009u16] {
+        s = active_session()?
+        s.disconnected(code)?
+        assert !s.resumable() && s.sequence.is_none()
+    }
+    for code in [4004u16, 4010u16, 4011u16, 4012u16, 4013u16, 4014u16] {
+        assert (try s.disconnected(code)) is .Err(Error.Gateway { .. })
+    }
+}
+
+test "gateway accepts only Discord origins, valid config and JSON" {
+    assert gateway_origin("wss://gateway.discord.gg/")? == GATEWAY
+    for url in ["ws://gateway.discord.gg", "wss://gateway.discord.gg.invalid", "wss://gateway-x@invalid/a.discord.gg", "wss://gateway-x.invalid/?a.discord.gg", "wss://example.com"] {
+        assert (try gateway_origin(url)).is_err()
+    }
+    let s = Session {}
+    assert (try s.receive("{}", 0)).is_err()
+    assert (try s.receive(READY, 0)).is_err()
+    assert (try s.receive(HELLO, 0, 1000)).is_err()
+    assert (try authenticate(s, Bot { shard_count: 2, shard_id: 2 }, "fixture")).is_err()
+    assert (try authenticate(s, Bot {}, "")).is_err()
+    assert (try Frame.raw(2, "{}")).is_err()
+    assert (try Frame.raw(42, quote(std.text.repeat("💚", 1024)))).is_err()
+}
+
+test "high-level gateway actions" {
+    let g = guild("123")
+    assert g.voice_state("45", VoiceState { deafened: true })?.op == 4
+    assert field(field(parse_data(g.voice_state()?.text)?, "d"), "channel_id").is_null()
+    assert g.request_members(MembersQuery { users: ["1", "2"] })?.op == 8
+    assert (try g.request_members(MembersQuery { prefix: "a", users: ["2"] })).is_err()
+    assert soundboard(["1", "2"])?.op == 31
+    assert g.channel_info()?.op == 43
+    let frame = Presence { status: .Busy, activity: .Custom, text: "Olá" }.update()?
+    assert frame.op == 3 && string_field(field(parse_data(frame.text)?, "d"), "status") == "dnd"
+}

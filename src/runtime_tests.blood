@@ -1,0 +1,112 @@
+namespace discord_bot
+
+const DEMO_EVENT: str = r#"{"op":0,"t":"INTERACTION_CREATE","s":1,"d":{"id":"400","application_id":"700","guild_id":"909","type":2,"token":"fixture-only","data":{"type":1,"name":"server"}}}"#
+
+fn mock_driver() -> Driver {
+    Driver {
+        config: Bot { shard_id: 1, shard_count: 2 }, token: "fixture-only",
+        metadata: GatewayInfo { origin: GATEWAY, remaining: 1, reset_after_ms: 60000, max_concurrency: 1, shards: 2 }
+    }
+}
+
+layer ExampleHandler: Handler {
+    fn command(ctx: Context) -> Vec<Request> fails { Error } {
+        if ctx.name != "server" { return [] }
+        [ctx.defer_reply(true)?, ctx.guild().get()?]
+    }
+    fn completed(ctx: Context, request: Request, response: Response) -> Vec<Request> fails { Error } {
+        if request.operation != "get_guild" { return [] }
+        let name = string_field(response.json()?, "name")
+        [ctx.edit_original(Message.text("Servidor $name"))?]
+    }
+    fn gateway(ctx: Context) -> Vec<Frame> fails { Error } {
+        if ctx.kind == .Ready { return [Presence { text: "online" }.update()?] }
+        []
+    }
+    fn stop(ctx: Context) -> bool { ctx.name == "server" }
+    fn failed(err: Error) { let _ = err; assert false }
+}
+
+fn feed_fixtures(events: std.sync.Channel<Notice>) -> u64 fails { Error } {
+    defer std.sync.Channel.close(events)
+    let d = mock_driver()
+    let hello = d.session.receive(HELLO, 1)?
+    let auth = d.step(move hello, events, 1)? ?? ""
+    if number_field(parse_data(auth)?, "op") != 2 { fail Error.Protocol("expected identify") }
+    for text in [READY, DEMO_EVENT] {
+        let action = d.session.receive(text, 100)?
+        let _ = d.step(move action, events, 100)?
+    }
+    d.session.sequence ?? 0
+}
+
+test "two tasks deliver a deferred response, lookup, edit and gateway frame" {
+    provide { ExampleHandler, http.Client.Stub(.empty()), std.tasks.PoolTasks, std.sys.Clock.Live, std.sys.Random.Live } {
+        http.ClientStubCtrl.on_post("/api/v10/interactions/400/fixture-only/callback", 204, "")
+        http.ClientStubCtrl.on_get("/api/v10/guilds/909", 200, r#"{"name":"Dobra"}"#)
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200 }))
+        let api = Client.new("fixture")?
+        let events = std.sync.Channel.new<Notice>(4)
+        defer std.sync.Channel.release(move events)
+        let outbox = std.sync.Channel.new<Frame>(2)
+        defer std.sync.Channel.release(move outbox)
+        let seq = scope {
+            let reader = fork { feed_fixtures(events)? }
+            consume(mut api, Bot {}, events, outbox)
+            std.tasks.Task.join(move reader)?
+        }
+        assert seq == 1 && outbox.is_closed()
+        let sent = outbox.recv()?
+        assert sent.op == 3
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 3
+        assert requests[0].headers.get("Authorization").is_none()
+        assert requests[1].headers.get("Authorization") == .Some("Bot fixture")
+        assert requests[2].headers.get("Authorization").is_none()
+        assert requests[2].url.ends_with("/webhooks/700/fixture-only/messages/@original")
+        if requests[2].body is .Json { data } {
+            assert string_field(parse_data(data)?, "content") == "Servidor Dobra"
+        } else { assert false }
+    }
+}
+
+test "overload is reported instead of dropping an event silently" {
+    let events = std.sync.Channel.new<Notice>(1)
+    defer std.sync.Channel.release(move events)
+    assert (try feed_fixtures(events)) is .Err(Error.Overloaded)
+    assert events.is_closed() && events.len() == 1
+    if events.recv()? is .Event(ctx) {
+        assert ctx.kind == .Ready && ctx.shard_id == 1 && ctx.sequence == .Some(0)
+    } else { assert false }
+}
+
+test "session quota protects Identify but does not block Resume" {
+    let d = mock_driver()
+    let _ = d.handshake()?
+    assert d.metadata.remaining == 0
+    assert (try d.handshake()) is .Err(Error.StartLimited { reset_ms: 60000 })
+    d.session = active_session()?
+    assert number_field(parse_data(d.handshake()?)?, "op") == 6
+}
+
+test "metadata uses the bot route, respecting session start limits" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test, std.sys.Random.Live } {
+        http.ClientStubCtrl.on_get("/api/v10/gateway/bot", 200, r#"{"url":"wss://gateway.discord.gg","shards":2,"session_start_limit":{"remaining":40,"reset_after":5800,"max_concurrency":1}}"#)
+        let api = Client.new("fixture")?
+        let info = api.gateway_info()?
+        assert info.origin == GATEWAY && info.shards == 2 && info.remaining == 40
+        assert info.reset_after_ms == 5800 && info.max_concurrency == 1
+        let anon = Client.anonymous()
+        assert (try anon.gateway_info()) is .Err(Error.Unauthorized)
+    }
+}
+
+test "gateway rate reserve and rolling presence window" {
+    let rate = GatewayRate {}
+    for _ in 0..5 { assert rate.allow(3, 1) }
+    assert !rate.allow(3, 20_000)
+    assert rate.allow(3, 20_001)
+    for _ in 0..104 { assert rate.allow(8, 20_002) }
+    assert !rate.allow(4, 60_000)
+    assert rate.allow(4, 60_001)
+}

@@ -1,0 +1,167 @@
+namespace discord_bot
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Ready, Resumed, Message, Command, Button, Select, Autocomplete, Modal, Ping, Other }
+
+/// A dispatch payload, including unrecognized fields and event types.
+pub struct Context {
+    pub kind: Kind
+    pub sequence: Option<u64> = .None
+    pub latency_ms: Option<u64> = .None
+    pub shard_id: u64 = 0
+    pub event: str
+    pub data: std.json.Value
+    pub guild_id: str = ""
+    pub channel_id: str = ""
+    pub user_id: str = ""
+    pub message_id: str = ""
+    pub content: str = ""
+    pub name: str = ""
+    pub custom_id: str = ""
+    pub target_id: str = ""
+    pub is_bot: bool = false
+    pub permissions: u64 = 0
+    pub app_permissions: u64 = 0
+    pub command_type: u64 = 0
+    pub application_id: str = ""
+    pub interaction_id: str = ""
+    pub interaction_type: u64 = 0
+}
+
+fn interaction_kind(kind: u64, component: u64) -> Kind {
+    match kind {
+        1 => .Ping,
+        2 => .Command,
+        3 => if component == 2 { Kind.Button } else { Kind.Select },
+        4 => .Autocomplete,
+        5 => .Modal,
+        _ => .Other,
+    }
+}
+
+fn entry(v: std.json.Value, index: u64) -> std.json.Value { v.at(index) ?? std.json.Value.Null }
+
+fn command_path(data: std.json.Value) -> str {
+    let path = string_field(data, "name")
+    let options = field(data, "options")
+    for _ in 0..2 {
+        let first = entry(options, 0)
+        let kind = number_field(first, "type")
+        if kind != 1 && kind != 2 { break }
+        path.push(" ")
+        path.push(string_field(first, "name"))
+        options = field(first, "options")
+    }
+    path
+}
+
+pub fn Context.parse(event: str, data_json: str) -> Context fails { Error } {
+    Context.from_data(event, parse_data(data_json)?)?
+}
+
+pub fn Context.from_data(event: str, move data: std.json.Value) -> Context fails { Error } {
+    if event.is_empty() { fail Error.Protocol("missing dispatch name") }
+    let interactive = event == "INTERACTION_CREATE"
+    let member = field(data, "member")
+    let user = if interactive && field(member, "user").is_object() {
+        field(member, "user")
+    } else if field(data, "author").is_object() {
+        field(data, "author")
+    } else { field(data, "user") }
+    let inner = field(data, "data")
+    let itype = if interactive { number_field(data, "type") } else { 0u64 }
+    let kind = match event {
+        "READY" => Kind.Ready,
+        "RESUMED" => Kind.Resumed,
+        "MESSAGE_CREATE" => Kind.Message,
+        "INTERACTION_CREATE" => interaction_kind(itype, number_field(inner, "component_type")),
+        _ => Kind.Other,
+    }
+    let msg = if interactive { field(data, "message") } else { data.clone() }
+    let mut_user = string_field(user, "id")
+    let uid = if mut_user.is_empty() { string_field(data, "user_id") } else { mut_user.clone() }
+    let gid = if event == "GUILD_CREATE" || event == "GUILD_UPDATE" || event == "GUILD_DELETE" {
+        string_field(data, "id")
+    } else { string_field(data, "guild_id") }
+    let mid = if interactive || event.starts_with("MESSAGE_") && !event.starts_with("MESSAGE_REACTION_") {
+        string_field(msg, "id")
+    } else { string_field(data, "message_id") }
+    let name = command_path(inner)
+    let app = string_field(data, "application_id")
+    let iid = if interactive { string_field(data, "id") } else { "" }
+    let cid = string_field(data, "channel_id")
+    let app_perms = std.num.parse_u64(string_field(data, "app_permissions")) ?? 0
+    Context {
+        kind, event: event.clone(), guild_id: gid, channel_id: cid, user_id: uid,
+        message_id: mid, content: string_field(msg, "content"),
+        name, custom_id: string_field(inner, "custom_id"), target_id: string_field(inner, "target_id"),
+        is_bot: field(user, "bot").as_bool() ?? false,
+        permissions: std.num.parse_u64(string_field(member, "permissions")) ?? 0,
+        app_permissions: app_perms, command_type: number_field(inner, "type"),
+        application_id: app, interaction_id: iid, interaction_type: itype, data
+    }
+}
+
+pub fn Context.channel(c: Context) -> Channel { channel(c.channel_id) }
+pub fn Context.guild(c: Context) -> Guild { guild(c.guild_id) }
+pub fn Context.member(c: Context) -> Member { c.guild().member(c.user_id) }
+pub fn Context.message(c: Context) -> MessageRef { c.channel().message(c.message_id) }
+pub fn Context.can(c: Context, bits: u64) -> bool { permitted(c.permissions, bits) }
+pub fn Context.bot_can(c: Context, bits: u64) -> bool { permitted(c.app_permissions, bits) }
+pub fn Context.resolved(c: Context, collection: str, id: str) -> std.json.Value {
+    field(field(field(field(c.data, "data"), "resolved"), collection), id)
+}
+
+fn search_option(items: std.json.Value, name: str, focused: bool, depth: u64) -> std.json.Value {
+    if depth > 2 || !items.is_array() { return .Null }
+    for i in 0..items.len() {
+        let item = entry(items, i)
+        if focused {
+            if field(item, "focused").as_bool() ?? false { return item }
+        } else if string_field(item, "name") == name && number_field(item, "type") > 2 { return item }
+        let child = search_option(field(item, "options"), name, focused, depth + 1)
+        if !child.is_null() { return child }
+    }
+    .Null
+}
+
+pub fn Context.option(c: Context, name: str) -> std.json.Value {
+    let items = field(field(c.data, "data"), "options")
+    field(search_option(items, name, false, 0), "value")
+}
+pub fn Context.text(c: Context, name: str) -> Option<str> { c.option(name).as_str() }
+pub fn Context.integer(c: Context, name: str) -> Option<i64> { c.option(name).as_i64() }
+pub fn Context.boolean(c: Context, name: str) -> Option<bool> { c.option(name).as_bool() }
+pub fn Context.focused(c: Context) -> str {
+    let items = field(field(c.data, "data"), "options")
+    string_field(search_option(items, "", true, 0), "name")
+}
+pub fn Context.values(c: Context) -> Vec<str> {
+    let items = field(field(c.data, "data"), "values")
+    let out: Vec<str> = []
+    if items.is_array() {
+        for i in 0..items.len() {
+            if entry(items, i).as_str() is .Some(value) { out.push(value.clone()) }
+        }
+    }
+    out
+}
+
+fn form_value(items: std.json.Value, id: str, depth: u64) -> std.json.Value {
+    if depth > 4 || !items.is_array() { return .Null }
+    for i in 0..items.len() {
+        let row = entry(items, i)
+        let item = if field(row, "component").is_object() { field(row, "component") } else { row.clone() }
+        if string_field(item, "custom_id") == id {
+            if field(item, "values").is_array() { return field(item, "values") }
+            return field(item, "value")
+        }
+        let child = form_value(field(item, "components"), id, depth + 1)
+        if !child.is_null() { return child }
+    }
+    .Null
+}
+pub fn Context.submitted(c: Context, id: str) -> std.json.Value {
+    form_value(field(field(c.data, "data"), "components"), id, 0)
+}
+pub fn Context.input(c: Context, id: str) -> Option<str> { c.submitted(id).as_str() }

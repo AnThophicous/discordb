@@ -1,0 +1,101 @@
+namespace demo
+
+pub fn commands() -> Vec<discord_bot.Command> {
+    [
+        discord_bot.slash("ping", "Ver a latência do Gateway"),
+        discord_bot.slash("painel", "Abrir o painel interativo"),
+        discord_bot.slash("servidor", "Consultar este servidor"),
+        discord_bot.slash("ajuda", "Ver como usar um comando")
+            .arg(discord_bot.Arg.text("comando", "Escolha um comando", true).suggest()),
+    ]
+}
+
+fn panel() -> discord_bot.Message {
+    let card = discord_bot.Embed {
+        title: "Painel do bot", description: "Escolha um comando ou experimente o formulário.",
+        color: .Some(0x5865F2), footer: "blood-discord • ${discord_bot.VERSION}"
+    }
+    let menu = discord_bot.Menu { id: "ajuda", placeholder: "Como funciona cada comando?" }
+        .add("Latência", "ping").add("Servidor", "servidor").add("Painel", "painel")
+    discord_bot.Message {}.embed(move card)
+        .buttons([discord_bot.Button.primary("form", "Abrir formulário"), discord_bot.Button.secondary("ping", "Ping")])
+        .select(move menu).private_reply()
+}
+
+fn help(name: str) -> str {
+    match name {
+        "ping" => "/ping mostra o tempo entre o último heartbeat e a confirmação do Discord.",
+        "servidor" => "/servidor busca o nome do servidor pela API do Discord.",
+        "painel" => "/painel abre uma mensagem privada com botões e um menu.",
+        _ => "Escolha ping, servidor ou painel.",
+    }
+}
+
+fn pong(ctx: discord_bot.Context) -> str {
+    if ctx.latency_ms is .Some(ms) { return "Pong! Gateway em $ms ms." }
+    "Pong! Ainda não recebi a primeira medição."
+}
+
+layer MyBot: discord_bot.Handler needs { std.sys.Stdio } {
+    fn command(ctx: discord_bot.Context) -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        match ctx.name {
+            "ping" => [ctx.reply(pong(ctx))?],
+            "painel" => [ctx.respond(panel())?],
+            "ajuda" => [ctx.whisper(help(ctx.text("comando") ?? ""))?],
+            "servidor" => {
+                if ctx.guild_id.is_empty() { return [ctx.whisper("Use este comando dentro de um servidor.")?] }
+                [ctx.defer_reply(true)?, ctx.guild().get()?]
+            },
+            _ => [ctx.whisper("Comando desconhecido. Abra /painel.")?],
+        }
+    }
+
+    fn completed(ctx: discord_bot.Context, request: discord_bot.Request, response: discord_bot.Response)
+        -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        if ctx.name != "servidor" || request.operation != "get_guild" { return [] }
+        let server = response.json()?
+        let name = server.get("name") ?? std.json.Value.Null
+        let display = name.as_str() ?? "Sem nome"
+        [ctx.edit_original(discord_bot.Message.text("Servidor • $display"))?]
+    }
+
+    fn button(ctx: discord_bot.Context) -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        if ctx.custom_id == "ping" { return [ctx.whisper(pong(ctx))?] }
+        if ctx.custom_id != "form" { return [ctx.whisper("Abra /painel de novo.")?] }
+        let modal = discord_bot.Modal { id: "apresentacao", title: "Apresentação" }.input(
+            discord_bot.Input { id: "nome", label: "Como quer ser chamado?", max_length: 60 }
+        )
+        [ctx.modal(modal)?]
+    }
+
+    fn modal(ctx: discord_bot.Context) -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        if ctx.custom_id != "apresentacao" { return [ctx.whisper("Formulário desconhecido.")?] }
+        let name = ctx.input("nome") ?? "visitante"
+        [ctx.whisper("Olá, $name!")?]
+    }
+
+    fn select_menu(ctx: discord_bot.Context) -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        let selected = ctx.values()
+        if ctx.custom_id != "ajuda" || selected.is_empty() { return [ctx.whisper("Abra /painel de novo.")?] }
+        [ctx.whisper(help(selected[0]))?]
+    }
+
+    fn autocomplete(ctx: discord_bot.Context) -> Vec<discord_bot.Request> fails { discord_bot.Error } {
+        let prefix = std.text.ascii_lower_str(ctx.text("comando") ?? "")
+        let choices: Vec<discord_bot.Choice> = []
+        for name in ["ping", "painel", "servidor"] {
+            if name.starts_with(prefix) { choices.push(discord_bot.Choice.text(name, name)) }
+        }
+        [ctx.suggest(choices)?]
+    }
+
+    fn ready(ctx: discord_bot.Context) -> Vec<discord_bot.Request> {
+        std.sys.Stdio.eprintln("Bot conectado no shard ${ctx.shard_id}.")
+        []
+    }
+    fn resumed(ctx: discord_bot.Context) -> Vec<discord_bot.Request> {
+        std.sys.Stdio.eprintln("Sessão retomada no shard ${ctx.shard_id}.")
+        []
+    }
+    fn failed(err: discord_bot.Error) { std.sys.Stdio.eprintln("Discord • $err") }
+}

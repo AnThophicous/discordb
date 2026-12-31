@@ -1,0 +1,166 @@
+namespace discord_bot
+
+pub struct Button {
+    pub id: str
+    pub label: str
+    pub style: u64 = 1
+    pub url: str = ""
+    pub disabled: bool = false
+}
+
+pub fn Button.primary(id: str, label: str) -> Button { Button { id: id.clone(), label: label.clone() } }
+pub fn Button.secondary(id: str, label: str) -> Button { Button { id: id.clone(), label: label.clone(), style: 2 } }
+pub fn Button.success(id: str, label: str) -> Button { Button { id: id.clone(), label: label.clone(), style: 3 } }
+pub fn Button.danger(id: str, label: str) -> Button { Button { id: id.clone(), label: label.clone(), style: 4 } }
+pub fn Button.link(url: str, label: str) -> Button { Button { id: "", url: url.clone(), label: label.clone(), style: 5 } }
+pub fn Button.disable(move b: Button) -> Button { b.disabled = true; b }
+
+fn Button.encode(b: Button, mut ids: Vec<str>) -> str fails { Error } {
+    require_size(b.label, 1, 80, "button label")?
+    let f = Fields {}
+    f.num("type", 2)
+    f.num("style", b.style)
+    f.string("label", b.label)
+    if b.style == 5 {
+        if !b.id.is_empty() || !(b.url.starts_with("https://") || b.url.starts_with("http://") || b.url.starts_with("discord://")) {
+            fail Error.Invalid("link button URL")
+        }
+        require_size(b.url, 1, 512, "button URL")?
+        f.string("url", b.url)
+    } else {
+        if b.style == 0 || b.style > 4 || !b.url.is_empty() { fail Error.Invalid("button style") }
+        claim(mut ids, b.id)?
+        f.string("custom_id", b.id)
+    }
+    if b.disabled { f.flag("disabled", true) }
+    f.json()
+}
+
+pub struct MenuItem {
+    pub label: str
+    pub value: str
+    pub description: str = ""
+    pub selected: bool = false
+}
+
+/// kind 3 = string, 5 = users, 6 = roles, 7 = mentionables, 8 = channels.
+pub struct Menu {
+    pub id: str
+    pub kind: u64 = 3
+    pub placeholder: str = ""
+    pub min_values: u64 = 1
+    pub max_values: u64 = 1
+    pub disabled: bool = false
+    pub items: Vec<MenuItem> = []
+}
+
+pub fn Menu.add(move m: Menu, label: str, value: str) -> Menu {
+    m.items.push(MenuItem { label: label.clone(), value: value.clone() })
+    m
+}
+
+fn Menu.encode(m: Menu, mut ids: Vec<str>) -> str fails { Error } {
+    claim(mut ids, m.id)?
+    if m.kind != 3 && (m.kind < 5 || m.kind > 8) { fail Error.Invalid("menu type") }
+    if m.min_values > m.max_values || m.max_values == 0 || m.max_values > 25 { fail Error.Invalid("menu limits") }
+    let f = Fields {}
+    f.num("type", m.kind)
+    f.string("custom_id", m.id)
+    require_size(m.placeholder, 0, 150, "menu placeholder")?
+    f.optional("placeholder", m.placeholder)
+    f.num("min_values", m.min_values)
+    f.num("max_values", m.max_values)
+    if m.disabled { f.flag("disabled", true) }
+    if m.kind == 3 {
+        if m.items.len() < m.max_values || m.items.len() > 25 { fail Error.Invalid("menu size") }
+        let options: Vec<str> = []
+        let values: Vec<str> = []
+        let selected: u64 = 0
+        for item in m.items {
+            require_size(item.label, 1, 100, "option label")?
+            require_size(item.value, 1, 100, "option value")?
+            require_size(item.description, 0, 100, "option description")?
+            if values.contains(item.value) { fail Error.Invalid("duplicate option") }
+            values.push(item.value.clone())
+            let option = Fields {}
+            option.string("label", item.label)
+            option.string("value", item.value)
+            option.optional("description", item.description)
+            if item.selected { option.flag("default", true); selected += 1 }
+            options.push(option.json())
+        }
+        if selected > m.max_values { fail Error.Invalid("default selections") }
+        f.list("options", options)
+    } else if !m.items.is_empty() { fail Error.Invalid("automatic menu has no options") }
+    f.json()
+}
+
+pub enum Row { Buttons(Vec<Button>), Select(Menu) }
+
+fn Row.encode(row: Row, mut ids: Vec<str>) -> str fails { Error } {
+    let children: Vec<str> = []
+    match row {
+        .Buttons(buttons) => {
+            if buttons.is_empty() || buttons.len() > 5 { fail Error.Invalid("buttons per row") }
+            for button in buttons { children.push(button.encode(mut ids)?) }
+        },
+        .Select(menu) => children.push(menu.encode(mut ids)?),
+    }
+    let f = Fields {}
+    f.num("type", 1)
+    f.list("components", children)
+    f.json()
+}
+
+pub struct Input {
+    pub id: str
+    pub label: str
+    pub multiline: bool = false
+    pub required: bool = true
+    pub placeholder: str = ""
+    pub value: str = ""
+    pub min_length: u64 = 0
+    pub max_length: u64 = 4000
+}
+
+pub struct Modal {
+    pub id: str
+    pub title: str
+    pub inputs: Vec<Input> = []
+}
+
+pub fn Modal.input(move m: Modal, move input: Input) -> Modal { m.inputs.push(move input); m }
+
+pub fn Modal.json(m: Modal) -> str fails { Error } {
+    require_size(m.id, 1, 100, "modal id")?
+    require_size(m.title, 1, 45, "modal title")?
+    if m.inputs.is_empty() || m.inputs.len() > 5 { fail Error.Invalid("modal size") }
+    let labels: Vec<str> = []
+    let ids: Vec<str> = []
+    for t in m.inputs {
+        claim(mut ids, t.id)?
+        require_size(t.label, 1, 45, "input label")?
+        require_size(t.placeholder, 0, 100, "input placeholder")?
+        if t.min_length > t.max_length || t.max_length < 1 || t.max_length > 4000 { fail Error.Invalid("input length") }
+        require_size(t.value, 0, t.max_length, "input value")?
+        let input = Fields {}
+        input.num("type", 4)
+        input.num("style", if t.multiline { 2 } else { 1 })
+        input.string("custom_id", t.id)
+        input.num("min_length", t.min_length)
+        input.num("max_length", t.max_length)
+        input.flag("required", t.required)
+        input.optional("placeholder", t.placeholder)
+        input.optional("value", t.value)
+        let label = Fields {}
+        label.num("type", 18)
+        label.string("label", t.label)
+        label.raw("component", input.json())
+        labels.push(label.json())
+    }
+    let f = Fields {}
+    f.string("title", m.title)
+    f.string("custom_id", m.id)
+    f.list("components", labels)
+    f.json()
+}

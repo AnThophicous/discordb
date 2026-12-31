@@ -1,0 +1,228 @@
+namespace discord_bot
+
+pub struct GatewayInfo {
+    pub origin: str
+    pub shards: u64
+    pub remaining: u64
+    pub reset_after_ms: u64
+    pub max_concurrency: u64
+}
+
+pub fn Client.gateway_info(mut c: Client) -> GatewayInfo
+    needs { http.Client, std.sys.Clock, std.sys.Random } fails { Error } {
+    let v = c.execute(Routes.get_bot_gateway()?)?.json()?
+    let limits = field(v, "session_start_limit")
+    let count = number_field(v, "shards")
+    if count == 0 || !limits.is_object() { fail Error.Protocol("gateway metadata") }
+    GatewayInfo {
+        origin: gateway_origin(string_field(v, "url"))?,
+        shards: count,
+        remaining: number_field(limits, "remaining"),
+        reset_after_ms: number_field(limits, "reset_after"),
+        max_concurrency: number_field(limits, "max_concurrency")
+    }
+}
+
+enum Notice { Event(Context), Fault(Error) }
+
+struct GatewayRate {
+    sent: Vec<u64> = []
+    presence: Vec<u64> = []
+}
+
+fn GatewayRate.allow(mut r: GatewayRate, op: u64, now: u64) -> bool {
+    // Reserve space for Identify/Resume and heartbeats.
+    r.sent.retain({ t => t + 60_000 > now })
+    if r.sent.len() >= 110 { return false }
+    if op == 3 {
+        r.presence.retain({ t => t + 20_000 > now })
+        if r.presence.len() >= 5 { return false }
+        r.presence.push(now)
+    }
+    r.sent.push(now)
+    true
+}
+
+struct Driver {
+    session: Session = Session {}
+    rate: GatewayRate = GatewayRate {}
+    pending: Option<Frame> = .None
+    metadata: GatewayInfo
+    config: Bot
+    token: str
+}
+
+fn jitter() -> u64 needs { std.sys.Random } fails { Error } {
+    let buf = std.sys.Random.bytes(2) catch { std.os.Errno { .. } => fail Error.Network }
+    std.bytes.load_u16_le(buf.view_of(), 0).to_u64() % 1000
+}
+
+fn write_frame(mut ws: http.WsConn, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Error } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), 5000)
+    ws.send_text(text, deadline) catch { _ => fail Error.Network }
+}
+
+fn Driver.flush(mut d: Driver, mut ws: http.WsConn, outbox: std.sync.Channel<Frame>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Error } {
+    if !d.session.ready { return }
+    for _ in 0..4 {
+        if d.pending.is_none() {
+            match outbox.try_recv() {
+                .Ok(f) => d.pending = .Some(move f),
+                .Err(_) => return,
+            }
+        }
+        if d.pending is .Some(f) {
+            if !d.rate.allow(f.op, now_ms()) { return }
+            let text = f.text.clone()
+            d.pending = .None
+            write_frame(mut ws, text)?
+        }
+    }
+}
+
+fn Driver.handshake(mut d: Driver) -> str fails { Error } {
+    if !d.session.resumable() {
+        if d.metadata.remaining == 0 { fail Error.StartLimited { reset_ms: d.metadata.reset_after_ms } }
+        d.metadata.remaining -= 1
+    }
+    authenticate(d.session, d.config, d.token)?
+}
+
+fn Driver.step(mut d: Driver, move action: Step, events: std.sync.Channel<Notice>, now: u64)
+    -> Option<str> fails { Error } {
+    match move action {
+        .Hello => .Some(d.handshake()?),
+        .Heartbeat => .Some(d.session.heartbeat(now)?),
+        .Dispatch(ctx) => {
+            ctx.shard_id = d.config.shard_id
+            if events.try_send(Notice.Event(move ctx)).is_err() { fail Error.Overloaded }
+            .None
+        },
+        .Reconnect => fail Error.Network,
+        .Ignore => .None,
+    }
+}
+
+fn Driver.listen(mut d: Driver, mut ws: http.WsConn, events: std.sync.Channel<Notice>, outbox: std.sync.Channel<Frame>)
+    -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Error } {
+    let start = now_ms()
+    let offset = jitter()?
+    while !outbox.is_closed() {
+        let now = now_ms()
+        if d.session.interval_ms == 0 && now >= start + 10_000 { fail Error.Network }
+        match d.session.tick(now) {
+            .Heartbeat => write_frame(mut ws, d.session.heartbeat(now)?)?,
+            .Reconnect => fail Error.Network,
+            _ => (),
+        }
+        d.flush(mut ws, outbox)?
+        let current = now_ms()
+        let deadline = if d.session.interval_ms == 0 { start + 10_000 } else { d.session.next_beat_ms }
+        if current >= deadline { continue }
+        let wait = std.num.min(200, deadline - current)
+        let ev = read_event(mut ws, http.read_deadline(std.sys.Clock.now(), wait))?
+        match move ev {
+            .Some(.Message(.Text(text))) => {
+                let received = now_ms()
+                let step = d.session.receive(text, received, offset)?
+                if step is .Reconnect { return 0 }
+                if d.step(move step, events, received)? is .Some(reply) { write_frame(mut ws, reply)? }
+            },
+            .Some(.Message(.Binary(_))) => fail Error.Protocol("binary gateway event"),
+            .Some(.Closed(.Clean(.Status { code, .. }))) => return code,
+            .Some(.Closed(_)) => fail Error.Network,
+            _ => continue,
+        }
+    }
+    1000
+}
+
+fn Driver.connection(mut d: Driver, events: std.sync.Channel<Notice>, outbox: std.sync.Channel<Frame>)
+    -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { Error } {
+    let url = if d.session.resumable() { d.session.url() } else { "${d.metadata.origin}$GATEWAY_QUERY" }
+    let ws = dial(url)?
+    let result = try d.listen(mut ws, events, outbox)
+    if outbox.is_closed() { ws.close(http.WsClose.normal(), 1000) } else { ws.abort() }
+    result?
+}
+
+fn Driver.pump(mut d: Driver, events: std.sync.Channel<Notice>, outbox: std.sync.Channel<Frame>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { Error } {
+    defer std.sync.Channel.close(events)
+    let delay: u64 = 1000
+    let attempts: u64 = 0
+    while !outbox.is_closed() && !std.tasks.scope_cancelled() {
+        let start = now_ms()
+        let code = d.connection(events, outbox) catch {
+            Error.Network => 0u16,
+            e => fail e,
+        }
+        if outbox.is_closed() || std.tasks.scope_cancelled() { return }
+        if d.session.ready && now_ms() >= start + 60_000 { attempts = 0; delay = 1000 }
+        d.session.disconnected(code)?
+        if attempts >= d.config.max_reconnects { fail Error.Exhausted }
+        let fault = if code == 0 { Error.Network } else { Error.Gateway { code } }
+        if events.try_send(Notice.Fault(move fault)).is_err() { fail Error.Overloaded }
+        attempts += 1
+        let base = if code == 4008 { 60_000u64 } else if d.session.resumable() { delay } else { std.num.max(5000, delay) }
+        let until = now_ms() + base + jitter()?
+        delay = std.num.min(60_000, delay * 2)
+        loop {
+            let now = now_ms()
+            if now >= until || outbox.is_closed() || std.tasks.scope_cancelled() { break }
+            std.sys.Clock.sleep(std.time.millis(std.num.min(until - now, 200).to_i64()))
+        }
+    }
+}
+
+fn consume(mut c: Client, cfg: Bot, events: std.sync.Channel<Notice>, outbox: std.sync.Channel<Frame>)
+    needs { Handler, http.Client, std.sys.Clock, std.sys.Random } {
+    defer std.sync.Channel.close(outbox)
+    loop {
+        let next = events.recv() catch { std.sync.ChannelClosed {} => return }
+        match move next {
+            .Fault(err) => Handler.failed(err),
+            .Event(ctx) => {
+                let outcome = c.handle(ctx, cfg.receive_bot_messages) catch { e => { Handler.failed(e); continue } }
+                for frame in outcome.frames {
+                    if outbox.try_send(frame.clone()).is_err() { Handler.failed(Error.Overloaded) }
+                }
+                if outcome.stop { return }
+            },
+        }
+    }
+}
+
+/// One connection per shard. The socket has its own task, independent of REST and user handlers.
+pub fn Client.run(mut c: Client, cfg: Bot = Bot {})
+    needs { Handler, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random,
+            std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { Error } {
+    cfg.validate()?
+    validate_token(c.token)?
+    let info = c.gateway_info()?
+    if info.remaining == 0 { fail Error.StartLimited { reset_ms: info.reset_after_ms } }
+    let events = std.sync.Channel.new<Notice>(cfg.queue_size)
+    defer std.sync.Channel.release(move events)
+    let outbox = std.sync.Channel.new<Frame>(cfg.queue_size)
+    defer std.sync.Channel.release(move outbox)
+    let token = c.token.clone()
+    scope {
+        let reader = fork {
+            let d = Driver { config: cfg.clone(), metadata: info.clone(), token: token.clone() }
+            d.pump(events, outbox)?
+        }
+        consume(mut c, cfg, events, outbox)
+        std.tasks.Task.join(move reader)?
+    }
+}
+
+pub fn Bot.run(b: Bot)
+    needs { Handler, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random,
+            std.sys.TlsRoots, std.sys.Env, http.HostLookup, tls.Tls } fails { Error } {
+    let client = Client.from_env()?
+    client.run(b)?
+}

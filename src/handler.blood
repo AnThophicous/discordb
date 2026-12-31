@@ -1,0 +1,80 @@
+namespace discord_bot
+
+/// Implement just the hooks your bot needs. Events and REST requests are handled in order.
+pub service Handler {
+    fn command(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn button(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn select_menu(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn modal(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn autocomplete(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn message(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn ready(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn resumed(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+    fn other(ctx: Context) -> Vec<Request> fails { Error } { let _ = ctx; [] }
+
+    /// Called after each successful primary request. Extra requests do not recurse.
+    fn completed(ctx: Context, request: Request, response: Response) -> Vec<Request> fails { Error } {
+        let _ = ctx
+        let _ = request
+        let _ = response
+        []
+    }
+
+    /// Return gateway actions for this event, e.g. a presence or voice state change.
+    fn gateway(ctx: Context) -> Vec<Frame> fails { Error } { let _ = ctx; [] }
+    fn stop(ctx: Context) -> bool { let _ = ctx; false }
+    fn failed(err: Error) { let _ = err }
+}
+
+fn validate_batch(batch: Vec<Request>, already_acked: bool) -> bool fails { Error } {
+    let acknowledged = already_acked
+    for request in batch {
+        if request.path.starts_with("/interactions/") && request.method == .Post {
+            if acknowledged { fail Error.Invalid("multiple initial responses") }
+            acknowledged = true
+        }
+    }
+    acknowledged
+}
+
+pub fn dispatch(c: Context, receive_bot_messages: bool = false) -> Vec<Request> needs { Handler } fails { Error } {
+    let batch: Vec<Request> = match c.kind {
+        .Ping => [callback(c, 1, "")?],
+        .Command => Handler.command(c)?,
+        .Button => Handler.button(c)?,
+        .Select => Handler.select_menu(c)?,
+        .Modal => Handler.modal(c)?,
+        .Autocomplete => Handler.autocomplete(c)?,
+        .Message => if c.is_bot && !receive_bot_messages { [] } else { Handler.message(c)? },
+        .Ready => Handler.ready(c)?,
+        .Resumed => Handler.resumed(c)?,
+        .Other => Handler.other(c)?,
+    }
+    let _ = validate_batch(batch, false)?
+    batch
+}
+
+pub struct Outcome {
+    pub requests: u64 = 0
+    pub frames: Vec<Frame> = []
+    pub stop: bool = false
+}
+
+/// Execute a dispatch with the supplied HTTP service. Also works with a stub in tests.
+pub fn Client.handle(mut api: Client, ctx: Context, receive_bot_messages: bool = false) -> Outcome
+    needs { Handler, http.Client, std.sys.Clock, std.sys.Random } fails { Error } {
+    let batch = dispatch(ctx, receive_bot_messages)?
+    let acknowledged = validate_batch(batch, false)?
+    let count: u64 = 0
+    for request in batch {
+        let response = api.execute(request)?
+        count += 1
+        let next = Handler.completed(ctx, request, response)?
+        acknowledged = validate_batch(next, acknowledged)?
+        for extra in next {
+            let _ = api.execute(extra)?
+            count += 1
+        }
+    }
+    Outcome { requests: count, frames: Handler.gateway(ctx)?, stop: Handler.stop(ctx) }
+}

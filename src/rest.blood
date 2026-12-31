@@ -1,0 +1,212 @@
+namespace discord_bot
+
+/// Discord HTTP transport. The bot token is deliberately omitted from all error types.
+pub struct Client {
+    token: str
+    pub max_retries: u64 = 2
+    pub max_wait_ms: u64 = 10_000
+    pub timeout_ms: u64 = 12_000
+    global_until: u64 = 0
+    buckets: Map<str, str> = Map.new()
+    resets: Map<str, u64> = Map.new()
+}
+
+pub struct Response {
+    pub status: u16
+    pub bytes: Vec<u8>
+    pub headers: http.ClientHeaders
+}
+
+pub fn Response.json(r: Response) -> std.json.Value fails { Error } {
+    if r.bytes.is_empty() { return .Null }
+    std.json.Value.parse_bytes(r.bytes.view_of()) catch { std.json.Bad { .. } => fail Error.Protocol("invalid response") }
+}
+pub fn Response.decode<T: std.Json>(r: Response) -> T fails { Error } {
+    std.json.decode_bytes<T>(r.bytes.view_of()) catch { std.json.Bad { .. } => fail Error.Protocol("response shape") }
+}
+
+fn validate_token(value: str) fails { Error } {
+    if value.is_empty() || value.len() > 512 { fail Error.Unauthorized }
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if c <= 32 || c >= 127 { fail Error.Unauthorized }
+    }
+}
+pub fn Client.new(token: str) -> Client fails { Error } {
+    validate_token(token)?
+    Client { token: token.clone() }
+}
+pub fn Client.from_env(name: str = "DISCORD_TOKEN") -> Client needs { std.sys.Env } fails { Error } {
+    Client.new(std.sys.Env.var(name) ?? "")?
+}
+pub fn Client.anonymous() -> Client { Client { token: "" } }
+
+fn method_of(m: Method) -> http.Method {
+    match m {
+        .Get => .Get, .Post => .Post, .Patch => .Patch,
+        .Put => .Put, .Delete => .Delete, .Head => .Head,
+    }
+}
+
+fn safe_part(s: str) fails { Error } {
+    if s.is_empty() || s.len() > 255 { fail Error.Invalid("multipart name") }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < 32 || c == 127 || c == 34 || c == 92 { fail Error.Invalid("multipart header") }
+    }
+}
+
+pub fn Upload.file(name: str, move data: Vec<u8>, index: u64 = 0) -> Upload {
+    Upload { name: "files[$index]", filename: name.clone(), bytes: data }
+}
+
+fn write_part(mut buf: std.bytes.Bytes, boundary: str, key: str, value: str) fails { Error } {
+    safe_part(key)?
+    buf.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n")
+}
+
+fn multipart(r: Request, boundary: str) -> Vec<u8> fails { Error } {
+    if r.files.len() > 10 { fail Error.Invalid("too many attachments") }
+    let buf = std.bytes.Bytes.new()
+    let names: Vec<str> = []
+    if !r.body.is_empty() {
+        names.push("payload_json")
+        write_part(mut buf, boundary, "payload_json", r.body)?
+    }
+    for pair in r.fields {
+        let (name, value) = pair
+        if names.contains(name) { fail Error.Invalid("duplicate multipart key") }
+        names.push(name.clone())
+        write_part(mut buf, boundary, name, value)?
+    }
+    for file in r.files {
+        safe_part(file.name)?
+        safe_part(file.filename)?
+        safe_part(file.mime)?
+        if names.contains(file.name) { fail Error.Invalid("duplicate file index") }
+        names.push(file.name.clone())
+        buf.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"${file.name}\"; filename=\"${file.filename}\"\r\n")
+        buf.push_str("Content-Type: ${file.mime}\r\n\r\n")
+        buf.push_bytes(file.bytes.view_of())
+        buf.push_str("\r\n")
+    }
+    buf.push_str("--$boundary--\r\n")
+    std.bytes.Bytes.into_vec(move buf)
+}
+
+fn http_request(c: Client, r: Request) -> http.ClientRequest needs { std.sys.Random } fails { Error } {
+    if !valid_path(r.path) { fail Error.Invalid("invalid API path") }
+    if r.auth == .OAuth2 { fail Error.Invalid("OAuth2-only operation") }
+    if r.auth == .Bot { validate_token(c.token)? }
+    if c.timeout_ms == 0 || c.timeout_ms > 120_000 { fail Error.Invalid("request timeout") }
+    if !r.body.is_empty() { let _ = parse_data(r.body)? }
+    let req = http.ClientRequest.new(method_of(r.method), "$API${r.path}")
+        .with_timeout(http.ClientTimeout { total_ms: c.timeout_ms })
+        .with_max_response_bytes(16 * 1024 * 1024)
+    let built = try {
+        req = req.with_header("User-Agent", "DiscordBot (https://blood-lang.org, $VERSION) blood-discord")?
+        if r.auth == .Bot { req = req.with_header("Authorization", "Bot ${c.token}")? }
+        if !r.audit_reason.is_empty() { req = req.with_header("X-Audit-Log-Reason", r.audit_reason)? }
+        req
+    } catch { _ => fail Error.Invalid("header") }
+    if !r.files.is_empty() || !r.fields.is_empty() {
+        let random = std.sys.Random.bytes(20) catch { std.os.Errno { .. } => fail Error.Network }
+        let boundary = "BloodDiscord${std.enc.hex_str(random.view_of())}"
+        let data = multipart(r, boundary)?
+        return built.with_bytes_body(move data).with_header("Content-Type", "multipart/form-data; boundary=$boundary") catch {
+            _ => fail Error.Invalid("multipart")
+        }
+    }
+    if !r.body.is_empty() { return built.with_json_body(r.body) }
+    built
+}
+
+fn delay_ms(seconds: f64) -> u64 {
+    if !seconds.is_finite() || seconds <= 0.0 { return 0 }
+    if seconds >= 86_400.0 { return 86_400_000 }
+    std.f64.ceil(seconds * 1000.0).to_u64()
+}
+
+fn header_delay(r: http.ClientResponse, key: str) -> u64 {
+    delay_ms(std.num.parse_f64(r.header(key) ?? "") ?? 0.0)
+}
+
+fn major_key(r: Request) -> str {
+    let parts = r.path.split("?")[0].split("/")
+    if parts.len() < 3 { return "" }
+    match parts[1] {
+        "channels" | "guilds" | "webhooks" => "${parts[1]}:${parts[2]}",
+        _ => "",
+    }
+}
+
+fn budget_key(c: Client, r: Request) -> str {
+    let bucket = c.buckets.lookup(r.operation) ?? r.operation.clone()
+    "$bucket/${major_key(r)}"
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+fn note_limit(mut c: Client, r: Request, response: http.ClientResponse, now: u64) -> u64 {
+    if response.header("X-RateLimit-Bucket") is .Some(b) {
+        c.buckets.insert(r.operation.clone(), b.clone())
+    }
+    let key = budget_key(c, r)
+    if c.resets.len() > 256 {
+        for k in c.resets.keys() {
+            if (c.resets.lookup(k) ?? 0) <= now { let _ = c.resets.remove(k) }
+        }
+    }
+    if (response.header("X-RateLimit-Remaining") ?? "") == "0" {
+        let delay = header_delay(response, "X-RateLimit-Reset-After")
+        if delay > 0 { c.resets.insert(key.clone(), now + delay) }
+    }
+    if response.status != 429 { return 0 }
+    let data = std.json.Value.parse_bytes(response.body.view_of()) ?? std.json.Value.Null
+    let value = field(data, "retry_after").as_f64() ?? 0.0
+    let wait = std.num.max(delay_ms(value), header_delay(response, "Retry-After"))
+    if wait == 0 { wait = std.num.max(1000, header_delay(response, "X-RateLimit-Reset-After")) }
+    if (field(data, "global").as_bool() ?? false) || (response.header("X-RateLimit-Global") ?? "") == "true" {
+        c.global_until = now + wait
+    } else {
+        let until = std.num.max(now + wait, c.resets.lookup(key) ?? 0)
+        c.resets.insert(key, until)
+    }
+    wait
+}
+
+/// No automatic redirects and no retries on network failures or 5xx. Only Discord's 429 is retried.
+pub fn Client.execute(mut c: Client, r: Request) -> Response
+    needs { http.Client, std.sys.Clock, std.sys.Random } fails { Error } {
+    let req = http_request(c, r)?
+    let attempt: u64 = 0
+    let slept: u64 = 0
+    loop {
+        let now = now_ms()
+        let until = std.num.max(c.global_until, c.resets.lookup(budget_key(c, r)) ?? 0)
+        if until > now {
+            let delay = until - now
+            if delay > c.max_wait_ms - slept {
+                fail Error.RateLimited { retry_ms: delay, global: c.global_until > now }
+            }
+            std.sys.Clock.sleep(std.time.millis(delay.to_i64()))
+            slept += delay
+        }
+        let result = http.Client.execute(req) catch { _ => fail Error.Network }
+        let received = now_ms()
+        let wait = note_limit(mut c, r, result, received)
+        if result.status == 429 {
+            if attempt >= c.max_retries || attempt >= 8 {
+                fail Error.RateLimited { retry_ms: wait, global: c.global_until > received }
+            }
+            attempt += 1
+            continue
+        }
+        if result.status == 401 { fail Error.Unauthorized }
+        if !result.is_ok() {
+            let data = std.json.Value.parse_bytes(result.body.view_of()) ?? std.json.Value.Null
+            fail Error.Api { status: result.status, code: number_field(data, "code") }
+        }
+        return Response { status: result.status, bytes: result.body.clone(), headers: result.headers.clone() }
+    }
+}

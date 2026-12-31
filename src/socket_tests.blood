@@ -1,0 +1,100 @@
+namespace discord_bot
+
+// Plain WebSocket is confined to this test on an ephemeral loopback port, with a synthetic token.
+fn local_frame(mut socket: http.Socket, mut buf: std.bytes.Bytes, deadline: u64) -> std.json.Value
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } fails { std.sys.IoError, tls.Error, Error } {
+    loop {
+        match http.ws_decode_frame(buf.view_of(), 4096) {
+            .Frame { frame, consumed } => {
+                if !frame.masked || frame.opcode != http.WS_OPCODE_TEXT { fail Error.Protocol("masked text expected") }
+                buf.consume(consumed)
+                return parse_data(std.text.from_utf8_lossy(frame.payload.view_of()))?
+            },
+            .Incomplete => {
+                if socket.read(mut buf, 8192, deadline)? == 0 { fail Error.Network }
+            },
+            _ => fail Error.Protocol("malformed client frame"),
+        }
+    }
+}
+
+fn local_gateway(listener: std.os.Fd, dl: u64) -> u64
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls }
+    fails { std.sys.IoError, tls.Error, std.io.TooLong, std.Malformed, Error } {
+    let client = std.sys.Net.accept(listener)?
+    let socket = http.Socket.from_fd(move client)?
+    defer socket.close_before(dl)
+    let key = ""
+    loop {
+        let line = socket.read_line_str(4096, dl)? ?? ""
+        if line.is_empty() { break }
+        if line.starts_with("Sec-WebSocket-Key: ") { key = line[19..line.len()].clone() }
+    }
+    if key.is_empty() { fail Error.Protocol("missing upgrade") }
+    let wire = std.bytes.Bytes.new()
+    wire.push_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n")
+    wire.push_str("Sec-WebSocket-Accept: ${http.websocket_accept_key(key)}\r\n\r\n")
+    http.ws_encode_frame_into(mut wire, true, http.WS_OPCODE_TEXT, r#"{"op":10,"d":{"heartbeat_interval":650}}"#, .None)
+    socket.write_all(wire.view_of(), dl)?
+    let input = std.bytes.Bytes.new()
+    let identify = local_frame(mut socket, mut input, dl)?
+    if number_field(identify, "op") != 2 || string_field(field(identify, "d"), "token") != "fixture-only" {
+        fail Error.Protocol("expected test Identify")
+    }
+    wire.clear()
+    for msg in [READY, DEMO_EVENT, "{\"op\":1}"] {
+        http.ws_encode_frame_into(mut wire, true, http.WS_OPCODE_TEXT, msg, .None)
+    }
+    socket.write_all(wire.view_of(), dl)?
+    let updates: u64 = 0
+    let beats: u64 = 0
+    while beats < 2 || updates == 0 {
+        let frame = local_frame(mut socket, mut input, dl)?
+        match number_field(frame, "op") {
+            1 => {
+                if field(frame, "d").as_u64() == .Some(1) { beats += 1 }
+                let ack = http.ws_encode_frame(true, http.WS_OPCODE_TEXT, "{\"op\":11}", .None)
+                socket.write_all(ack.view_of(), dl)?
+            },
+            3 => updates += 1,
+            _ => fail Error.Protocol("unexpected gateway command"),
+        }
+    }
+    let goodbye = http.ws_encode_frame(true, http.WS_OPCODE_CLOSE, [0x0f, 0xae], .None)
+    socket.write_all(goodbye.view_of(), dl)?
+    let _ = socket.read(mut input, 4096, dl)?
+    beats
+}
+
+test "loopback websocket validates upgrade, identify, dispatch, presence, scheduled heartbeats and close" {
+    provide {
+        std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live,
+        std.sys.TlsRoots.Empty, http.LiteralLookup, std.tasks.PoolTasks, tls.Disabled
+    } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 1 })?
+        defer std.sys.Net.close_quiet(move listener)
+        let url = "ws://127.0.0.1:${std.sys.Net.local_port(listener)?}/?v=10&encoding=json"
+        let events = std.sync.Channel.new<Notice>(4)
+        defer std.sync.Channel.release(move events)
+        let outbox = std.sync.Channel.new<Frame>(4)
+        defer std.sync.Channel.release(move outbox)
+        assert outbox.try_send(Presence { text: "teste" }.update()?).is_ok()
+        let d = mock_driver()
+        let dl = http.read_deadline(std.sys.Clock.now(), 5000)
+        let (code, beats) = scope {
+            let peer = fork { local_gateway(listener, dl) ?? 0u64 }
+            let options = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 4000 }
+            let code = try {
+                let ws = http.WsConn.connect(url, [], .None, options)?
+                defer ws.abort()
+                d.listen(mut ws, events, outbox)?
+            } catch { _ => 0u16 }
+            (code, std.tasks.Task.join_ok(move peer))
+        }
+        assert code == 4014 && beats >= 2
+        assert d.session.latency_ms.is_some() && events.len() == 2
+        if events.recv()? is .Event(ready) { assert ready.kind == .Ready } else { assert false }
+        if events.recv()? is .Event(ctx) { assert ctx.name == "server" } else { assert false }
+        assert (try d.session.disconnected(code)) is .Err(Error.Gateway { code: 4014 })
+    }
+}

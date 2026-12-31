@@ -1,0 +1,52 @@
+namespace discord_bot
+
+pub struct Probe {
+    pub origin: str
+    pub http_status: u16
+    pub heartbeat_ms: u64
+}
+
+fn dial(url: str) -> http.WsConn
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { Error } {
+    let options = http.WsDialConfig {
+        client: http.WsClientConfig { max_frame_bytes: 16_777_216, max_message_bytes: 16_777_216 }
+    }
+    http.WsConn.connect(url, [], .None, options) catch { _ => fail Error.Network }
+}
+
+fn read_event(mut ws: http.WsConn, deadline: u64) -> Option<http.WsEvent>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Error } {
+    let ev = ws.next_event(deadline) catch {
+        http.WsConnError.Transport(http.FetchError.Timeout {}) => return .None,
+        _ => fail Error.Network,
+    }
+    if ev.is_none() { fail Error.Network }
+    ev
+}
+
+/// Public API health check. This operation never loads a token or sends Identify.
+pub fn probe() -> Probe
+    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { Error } {
+    let client = Client.anonymous()
+    let response = client.execute(Routes.get_gateway()?)?
+    let origin = gateway_origin(string_field(response.json()?, "url"))?
+    let ws = dial("$origin$GATEWAY_QUERY")?
+    defer http.WsConn.close(move ws, http.WsClose.normal(), 1000)
+    let deadline = http.read_deadline(std.sys.Clock.now(), 10_000)
+    let s = Session {}
+    while std.sys.Clock.now() < deadline {
+        match read_event(mut ws, deadline)? {
+            .Some(.Message(.Text(text))) => {
+                if s.receive(text, now_ms())? is .Hello {
+                    return Probe { origin, http_status: response.status, heartbeat_ms: s.interval_ms }
+                }
+                fail Error.Protocol("expected hello")
+            },
+            .Some(.Closed(_)) | .None => fail Error.Network,
+            _ => continue,
+        }
+    }
+    fail Error.Network
+}

@@ -1,0 +1,55 @@
+namespace discord_bot
+
+pub const API: str = "https://discord.com/api/v10"
+pub const VERSION: str = "0.1.0"
+
+@derive(Show)
+pub enum Error {
+    Invalid(str)
+    Protocol(str)
+    Network
+    Unauthorized
+    RateLimited { retry_ms: u64, global: bool }
+    Api { status: u16, code: u64 }
+    Gateway { code: u16 }
+    StartLimited { reset_ms: u64 }
+    Exhausted
+    Overloaded
+}
+
+pub fn parse_data(text: str) -> std.json.Value fails { Error } {
+    std.json.Value.parse(text) catch { std.json.Bad { .. } => fail Error.Protocol("invalid JSON") }
+}
+
+fn quote(text: str) -> str { std.json.encode(text) }
+
+fn units(text: str) -> u64 { std.utf16.utf8_to_utf16(text).len() }
+
+fn require_size(text: str, min: u64, max: u64, field: str) fails { Error } {
+    let n = units(text)
+    if n < min || n > max { fail Error.Invalid(field.clone()) }
+}
+
+fn part(s: str) -> str {
+    let result = ""
+    std.url.encode_component(mut result, s)
+    result
+}
+
+fn field(v: std.json.Value, key: str) -> std.json.Value {
+    v.get(key) ?? std.json.Value.Null
+}
+
+fn string_field(v: std.json.Value, key: str) -> str {
+    field(v, key).as_str() ?? ""
+}
+
+fn number_field(v: std.json.Value, key: str) -> u64 {
+    field(v, key).as_u64() ?? 0
+}
+
+test "JSON e URL preservam texto externo" {
+    assert part("a b/ç") == "a%20b%2F%C3%A7"
+    assert units("🚀") == 2
+    assert parse_data(quote("ação"))?.as_str() == .Some("ação")
+}

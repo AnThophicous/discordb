@@ -1,0 +1,177 @@
+namespace discord_bot
+
+pub enum ChoiceValue { Text(str), Integer(i64), Number(f64) }
+pub struct Choice { pub name: str, pub value: ChoiceValue }
+
+pub fn Choice.text(name: str, value: str) -> Choice {
+    Choice { name: name.clone(), value: .Text(value.clone()) }
+}
+
+fn choice_json(c: Choice, kind: u64) -> str fails { Error } {
+    require_size(c.name, 1, 100, "choice name")?
+    let obj = Fields {}
+    obj.string("name", c.name)
+    match c.value {
+        .Text(x) => {
+            if kind != 3 && kind != 0 { fail Error.Invalid("choice type") }
+            require_size(x, 1, 100, "choice value")?
+            obj.string("value", x)
+        },
+        .Integer(x) => {
+            if (kind != 0 && kind != 4 && kind != 10) || x < -9007199254740991 || x > 9007199254740991 {
+                fail Error.Invalid("choice integer")
+            }
+            obj.raw("value", "$x")
+        },
+        .Number(x) => {
+            if (kind != 0 && kind != 10) || !(x >= -9007199254740992.0 && x <= 9007199254740992.0) {
+                fail Error.Invalid("choice number")
+            }
+            obj.raw("value", std.json.encode(x))
+        },
+    }
+    obj.json()
+}
+
+fn choice_list(items: Vec<Choice>, kind: u64) -> str fails { Error } {
+    if items.len() > 25 { fail Error.Invalid("too many choices") }
+    let out: Vec<str> = []
+    for item in items { out.push(choice_json(item, kind)?) }
+    array_json(out)
+}
+
+pub struct Arg {
+    pub name: str
+    pub description: str
+    pub kind: u64 = 3
+    pub required: bool = false
+    pub autocomplete: bool = false
+    pub choices: Vec<Choice> = []
+    pub options: Vec<Arg> = []
+}
+
+pub fn Arg.text(name: str, description: str, required: bool = false) -> Arg {
+    Arg { name: name.clone(), description: description.clone(), kind: 3, required }
+}
+pub fn Arg.integer(name: str, description: str, required: bool = false) -> Arg {
+    Arg { name: name.clone(), description: description.clone(), kind: 4, required }
+}
+pub fn Arg.user(name: str, description: str, required: bool = false) -> Arg {
+    Arg { name: name.clone(), description: description.clone(), kind: 6, required }
+}
+pub fn Arg.sub(name: str, description: str, move options: Vec<Arg>) -> Arg {
+    Arg { name: name.clone(), description: description.clone(), kind: 1, options }
+}
+pub fn Arg.group(name: str, description: str, move options: Vec<Arg>) -> Arg {
+    Arg { name: name.clone(), description: description.clone(), kind: 2, options }
+}
+pub fn Arg.choice(move a: Arg, move option: Choice) -> Arg { a.choices.push(move option); a }
+pub fn Arg.suggest(move a: Arg) -> Arg { a.autocomplete = true; a }
+
+fn command_name(name: str) fails { Error } {
+    require_size(name, 1, 32, "command name")?
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c < 128 && !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' && c != '_' {
+            fail Error.Invalid("lowercase command name")
+        }
+    }
+}
+
+fn args_json(items: Vec<Arg>, parent: u64) -> str fails { Error } {
+    if items.len() > 25 { fail Error.Invalid("option limit") }
+    let out: Vec<str> = []
+    let names: Vec<str> = []
+    let optional = false
+    let nested = !items.is_empty() && items[0].kind <= 2
+    for a in items {
+        command_name(a.name)?
+        require_size(a.description, 1, 100, "option description")?
+        if names.contains(a.name) { fail Error.Invalid("duplicate command option") }
+        names.push(a.name.clone())
+        if a.kind < 1 || a.kind > 11 || (a.kind <= 2) != nested { fail Error.Invalid("option kind") }
+        if (parent == 2 && a.kind != 1) || (parent == 1 && a.kind <= 2) { fail Error.Invalid("subcommand nesting") }
+        let f = Fields {}
+        f.string("name", a.name)
+        f.string("description", a.description)
+        f.num("type", a.kind)
+        if a.kind <= 2 {
+            if a.required || a.autocomplete || !a.choices.is_empty() || (a.kind == 2 && a.options.is_empty()) {
+                fail Error.Invalid("subcommand properties")
+            }
+            f.raw("options", args_json(a.options, a.kind)?)
+        } else {
+            if !a.options.is_empty() { fail Error.Invalid("nested options") }
+            if a.required && optional { fail Error.Invalid("required options must come first") }
+            if !a.required { optional = true }
+            f.flag("required", a.required)
+            if a.autocomplete {
+                if !a.choices.is_empty() || !(a.kind == 3 || a.kind == 4 || a.kind == 10) {
+                    fail Error.Invalid("invalid autocomplete")
+                }
+                f.flag("autocomplete", true)
+            }
+            if !a.choices.is_empty() { f.raw("choices", choice_list(a.choices, a.kind)?) }
+        }
+        out.push(f.json())
+    }
+    array_json(out)
+}
+
+pub struct Command {
+    pub name: str
+    pub description: str = ""
+    pub kind: u64 = 1
+    pub options: Vec<Arg> = []
+    pub default_permissions: Option<u64> = .None
+    pub nsfw: bool = false
+}
+
+pub fn slash(name: str, description: str) -> Command {
+    Command { name: name.clone(), description: description.clone() }
+}
+pub fn user_command(name: str) -> Command { Command { name: name.clone(), kind: 2 } }
+pub fn message_command(name: str) -> Command { Command { name: name.clone(), kind: 3 } }
+pub fn Command.arg(move c: Command, move a: Arg) -> Command { c.options.push(move a); c }
+pub fn Command.restrict(move c: Command, bits: u64) -> Command { c.default_permissions = .Some(bits); c }
+
+pub fn Command.json(c: Command) -> str fails { Error } {
+    let obj = Fields {}
+    if c.kind == 1 {
+        command_name(c.name)?
+        require_size(c.description, 1, 100, "command description")?
+        obj.string("description", c.description)
+        obj.raw("options", args_json(c.options, 0)?)
+    } else {
+        if (c.kind != 2 && c.kind != 3) || !c.options.is_empty() || !c.description.is_empty() {
+            fail Error.Invalid("context menu command")
+        }
+        require_size(c.name, 1, 32, "context menu name")?
+    }
+    obj.num("type", c.kind)
+    obj.string("name", c.name)
+    if c.default_permissions is .Some(bits) { obj.string("default_member_permissions", "$bits") }
+    if c.nsfw { obj.flag("nsfw", true) }
+    obj.json()
+}
+
+/// Create or update by name. Other commands are never deleted.
+pub fn Command.register(c: Command, application: str, guild_id: str = "") -> Request fails { Error } {
+    ensure_id(application)?
+    if guild_id.is_empty() { return Routes.create_application_command(application, c.json()?)? }
+    ensure_id(guild_id)?
+    Routes.create_guild_application_command(application, guild_id, c.json()?)?
+}
+
+/// Only builds requests. All descriptions are validated before returning the batch.
+pub fn register(commands: Vec<Command>, application: str, guild_id: str = "") -> Vec<Request> fails { Error } {
+    let names: Vec<str> = []
+    let batch: Vec<Request> = []
+    for cmd in commands {
+        let key = "${cmd.kind}:${cmd.name}"
+        if names.contains(key) { fail Error.Invalid("duplicate command") }
+        names.push(key)
+        batch.push(cmd.register(application, guild_id)?)
+    }
+    batch
+}
