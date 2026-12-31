@@ -1,0 +1,23 @@
+namespace discordb
+
+priv const HI: str = r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#
+
+test "a channel sends and a message replies" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Post, "/channels/5/messages", HI)
+        let sent = ChannelId.new(5).send("hi")?
+        assert sent.id == MessageId.new(9)
+        let _ = sent.reply(text("again").embed(embed("More")))?
+        assert sent_body(1).contains(r#""message_reference":{"message_id":"9""#)
+    }
+}
+
+test "deleting a message says why" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Delete, "/channels/5/messages/9", "")
+        std.json.decode<Message>(HI)?.delete("spam")?
+        assert sent_reason(0) == .Some("spam")
+    }
+}

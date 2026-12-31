@@ -5,10 +5,6 @@ priv fn press(kind: u64) -> Context {
     Context { user: User { id: UserId.new(5), username: "ana" }, ticket: Ticket { id: InteractionId.new(1), application_id: ApplicationId.new(2), token: "tok", deed } }
 }
 
-priv fn sent() -> Vec<str> needs { http.ClientStubCtrl } {
-    ["${http_verb(r.method)} ${std.text.replace(r.url, "https://discord.com/api/v10", "")}" for r in http.ClientStubCtrl.requests()]
-}
-
 priv fn discord_accepts() needs { http.ClientStubCtrl } {
     http.ClientStubCtrl.on_post("/api/v10/interactions/1/tok/callback", 204, "")
     http.ClientStubCtrl.on_post("/api/v10/webhooks/2/tok", 200, "{}")
@@ -60,8 +56,4 @@ test "a form can't open after an answer" {
         ctx.reply("one")?
         assert (try ctx.open(ReportTest { about: UserId.new(7), reason: "" })) is .Err(.Invalid(_))
     }
-}
-
-priv fn http_verb(m: http.Method) -> str {
-    match m { .Post => "POST", .Patch => "PATCH", .Delete => "DELETE", _ => "?" }
 }

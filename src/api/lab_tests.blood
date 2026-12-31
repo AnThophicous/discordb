@@ -1,0 +1,26 @@
+namespace discordb
+
+priv fn sent() -> Vec<str> needs { http.ClientStubCtrl } {
+    ["${http_verb(r.method)} ${std.text.replace(r.url, "https://discord.com/api/v10", "")}" for r in http.ClientStubCtrl.requests()]
+}
+
+priv fn sent_body(index: u64) -> str needs { http.ClientStubCtrl } {
+    match http.ClientStubCtrl.requests()[index].body {
+        .Bytes { data } => std.text.from_utf8_lossy(data),
+        .Text { data } | .Json { data } => data.clone(),
+        .Empty => "",
+    }
+}
+
+priv fn sent_reason(index: u64) -> Option<str> needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.requests()[index].headers.get("X-Audit-Log-Reason")
+}
+
+priv fn answers(method: http.Method, path: str, body: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on(method, .Exact { path: "/api/v10$path" }, if body.is_empty() { 204 } else { 200 }, body)
+}
+
+
+priv fn http_verb(m: http.Method) -> str {
+    match m { .Post => "POST", .Patch => "PATCH", .Delete => "DELETE", .Put => "PUT", .Get => "GET", _ => "?" }
+}

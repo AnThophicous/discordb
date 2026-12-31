@@ -1,0 +1,23 @@
+namespace discordb
+
+pub fn ChannelId.send<M: Sendable>(id: ChannelId, what: M) -> Message needs { Bot } fails { Error } {
+    let draft = M.draft(what)
+    let r = Request.post("/channels/$id/messages", draft_json(draft))
+    for f in draft.files { r.files.push(f.clone()) }
+    Bot.send(r)?.read<Message>()?
+}
+
+pub fn Message.reply<M: Sendable>(m: Message, what: M) -> Message needs { Bot } fails { Error } {
+    m.channel_id.send(M.draft(what).answer_to(m.id))?
+}
+
+pub fn Message.edit<M: Sendable>(m: Message, what: M) -> Message needs { Bot } fails { Error } {
+    let draft = M.draft(what)
+    let r = Request.patch("/channels/${m.channel_id}/messages/${m.id}", draft_json(draft, true))
+    for f in draft.files { r.files.push(f.clone()) }
+    Bot.send(r)?.read<Message>()?
+}
+
+pub fn Message.delete(m: Message, reason: str = "") needs { Bot } fails { Error } {
+    let _ = Bot.send(Request.delete("/channels/${m.channel_id}/messages/${m.id}").because(reason))?
+}
