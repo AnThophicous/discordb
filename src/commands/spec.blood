@@ -1,0 +1,104 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, std.FromName)
+pub enum MenuPlace { User, Message }
+
+@derive(Copy, Eq, Show, std.FromName)
+pub enum Place { Anywhere, Servers, DirectMessages }
+
+@derive(Copy, Eq, Show)
+pub enum OptionKind { Text, Integer, Flag, User, Channel, Role, Mentionable, Number, File }
+
+@derive(Eq)
+pub struct OptionSpec {
+    pub name: str,
+    pub description: str = "",
+    pub kind: OptionKind = .Text,
+    pub required: bool = false,
+    pub choices: Vec<Choice> = [],
+    pub min: Option<f64> = .None,
+    pub max: Option<f64> = .None,
+    pub min_length: Option<u64> = .None,
+    pub max_length: Option<u64> = .None,
+    pub channel_types: Vec<ChannelType> = [],
+    pub file_types: Vec<str> = [],
+    pub suggests: bool = false,
+}
+
+@derive(Eq)
+pub struct CommandSpec {
+    pub name: str,
+    pub description: str = "",
+    pub menu: Option<MenuPlace> = .None,
+    pub options: Vec<OptionSpec> = [],
+    pub subcommands: Vec<CommandSpec> = [],
+    pub permissions: Permissions = Permissions {},
+    pub bot_permissions: Permissions = Permissions {},
+    pub place: Place = .Anywhere,
+    pub nsfw: bool = false,
+    pub user_install: bool = false,
+    pub owner_only: bool = false,
+    pub private: bool = false,
+    pub cooldown_s: u64 = 0,
+}
+
+priv fn option_number(k: OptionKind) -> u64 {
+    match k {
+        .Text => 3, .Integer => 4, .Flag => 5, .User => 6, .Channel => 7, .Role => 8, .Mentionable => 9, .Number => 10,
+        .File => 11,
+    }
+}
+
+priv fn limit_json(kind: OptionKind, n: f64) -> str { if kind == .Integer { "${n.to_i64()}" } else { "$n" } }
+
+priv fn choices_json(kind: OptionKind, list: [Choice]) -> str {
+    let parts: Vec<str> = []
+    for c in list {
+        let value = if kind == .Text { std.json.encode(c.value) } else { c.value.clone() }
+        parts.push("{\"name\":${std.json.encode(c.label)},\"value\":$value}")
+    }
+    "[${std.text.join(parts, ",")}]"
+}
+
+priv fn option_json(o: OptionSpec) -> str {
+    let out = "{\"type\":${option_number(o.kind)},\"name\":${std.json.encode(o.name)},\"description\":${std.json.encode(o.description)}"
+    if o.required { out.push(",\"required\":true") }
+    if !o.choices.is_empty() { out.push(",\"choices\":${choices_json(o.kind, o.choices)}") }
+    if o.min is .Some(n) { out.push(",\"min_value\":${limit_json(o.kind, n)}") }
+    if o.max is .Some(n) { out.push(",\"max_value\":${limit_json(o.kind, n)}") }
+    if o.min_length is .Some(n) { out.push(",\"min_length\":$n") }
+    if o.max_length is .Some(n) { out.push(",\"max_length\":$n") }
+    if !o.channel_types.is_empty() { out.push(",\"channel_types\":${std.json.encode(o.channel_types)}") }
+    if !o.file_types.is_empty() { out.push(",\"file_types\":${std.json.encode(o.file_types)}") }
+    if o.suggests { out.push(",\"autocomplete\":true") }
+    out.push("}")
+    out
+}
+
+priv fn sub_json(c: CommandSpec) -> str {
+    let kind: u64 = if c.subcommands.is_empty() { 1 } else { 2 }
+    "{\"type\":$kind,\"name\":${std.json.encode(c.name)},\"description\":${std.json.encode(c.description)}${inside_json(c)}}"
+}
+
+priv fn inside_json(c: CommandSpec) -> str {
+    let parts = if c.subcommands.is_empty() { [option_json(o) for o in c.options] } else { [sub_json(s) for s in c.subcommands] }
+    if parts.is_empty() { "" } else { ",\"options\":[${std.text.join(parts, ",")}]" }
+}
+
+priv fn command_json(c: CommandSpec) -> str {
+    let kind: u64 = match c.menu { .None => 1, .Some(.User) => 2, .Some(.Message) => 3 }
+    let out = "{\"type\":$kind,\"name\":${std.json.encode(c.name)}"
+    if c.menu.is_none() { out.push(",\"description\":${std.json.encode(c.description)}") }
+    out.push(inside_json(c))
+    if c.permissions.bits != 0 { out.push(",\"default_member_permissions\":\"${c.permissions.bits}\"") }
+    if c.nsfw { out.push(",\"nsfw\":true") }
+    out.push(
+        match c.place {
+            .Servers => ",\"contexts\":[0]",
+            .DirectMessages => if c.user_install { ",\"contexts\":[1,2]" } else { ",\"contexts\":[1]" },
+            .Anywhere => if c.user_install { ",\"contexts\":[0,1,2]" } else { ",\"contexts\":[0,1]" },
+        },
+    )
+    out.push(if c.user_install { ",\"integration_types\":[0,1]}" } else { ",\"integration_types\":[0]}" })
+    out
+}

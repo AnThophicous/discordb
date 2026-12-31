@@ -1,0 +1,132 @@
+namespace discordb
+
+pub struct Given { priv data: InteractionData }
+
+pub trait Argument {
+    fn describe(mut option: OptionSpec);
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error };
+}
+
+pub fn Given.picked(g: Given) -> Picked { g.data.resolved.clone() }
+
+priv fn odd_value(what: str) -> Error { Error.Unexpected("an option isn't $what") }
+
+priv fn read_id(value: std.json.Value) -> str fails { Error } { value.as_str() ?? fail odd_value("an id") }
+
+impl Argument for str {
+    fn describe(mut option: OptionSpec) { option.kind = .Text }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } { value.as_str() ?? fail odd_value("a text") }
+}
+
+impl Argument for bool {
+    fn describe(mut option: OptionSpec) { option.kind = .Flag }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } { value.as_bool() ?? fail odd_value("yes or no") }
+}
+
+impl Argument for i64 {
+    fn describe(mut option: OptionSpec) { option.kind = .Integer }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } { value.as_i64() ?? fail odd_value("a whole number") }
+}
+
+impl Argument for u64 {
+    fn describe(mut option: OptionSpec) {
+        option.kind = .Integer
+        if option.min.is_none() { option.min = .Some(0.0) }
+    }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } { value.as_u64() ?? fail odd_value("a whole number") }
+}
+
+impl Argument for f64 {
+    fn describe(mut option: OptionSpec) { option.kind = .Number }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } { value.as_f64() ?? fail odd_value("a number") }
+}
+
+impl Argument for User {
+    fn describe(mut option: OptionSpec) { option.kind = .User }
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error } {
+        given.data.resolved.users.get_cloned(read_id(value)?) ?? fail odd_value("a user")
+    }
+}
+
+impl Argument for Member {
+    fn describe(mut option: OptionSpec) { option.kind = .User }
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error } {
+        let id = read_id(value)?
+        let .Some(member) = given.data.resolved.members.get_cloned(id) else { fail sorry("That person isn't in this server.") }
+        member.user = given.data.resolved.users.get_cloned(id)
+        member
+    }
+}
+
+impl Argument for Role {
+    fn describe(mut option: OptionSpec) { option.kind = .Role }
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error } {
+        given.data.resolved.roles.get_cloned(read_id(value)?) ?? fail odd_value("a role")
+    }
+}
+
+impl Argument for Channel {
+    fn describe(mut option: OptionSpec) { option.kind = .Channel }
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error } {
+        given.data.resolved.channels.get_cloned(read_id(value)?) ?? fail odd_value("a channel")
+    }
+}
+
+impl Argument for Attachment {
+    fn describe(mut option: OptionSpec) { option.kind = .File }
+    fn read(value: std.json.Value, given: Given) -> Self fails { Error } {
+        given.data.resolved.attachments.get_cloned(read_id(value)?) ?? fail odd_value("a file")
+    }
+}
+
+impl Argument for UserId {
+    fn describe(mut option: OptionSpec) { option.kind = .User }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } {
+        let id = read_id(value)?
+        UserId.from_str(id) catch { std.Malformed { .. } => fail odd_value("a user") }
+    }
+}
+
+impl Argument for RoleId {
+    fn describe(mut option: OptionSpec) { option.kind = .Role }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } {
+        let id = read_id(value)?
+        RoleId.from_str(id) catch { std.Malformed { .. } => fail odd_value("a role") }
+    }
+}
+
+impl Argument for ChannelId {
+    fn describe(mut option: OptionSpec) { option.kind = .Channel }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } {
+        let id = read_id(value)?
+        ChannelId.from_str(id) catch { std.Malformed { .. } => fail odd_value("a channel") }
+    }
+}
+
+impl Argument for std.time.Duration {
+    fn describe(mut option: OptionSpec) { option.kind = .Text; option.min_length = .Some(2); option.max_length = .Some(20) }
+    fn read(value: std.json.Value, _given: Given) -> Self fails { Error } {
+        let written = value.as_str() ?? fail odd_value("a text")
+        duration_from(written) ?? fail sorry("I can't read `$written` as a time span. Write it like `10m`, `2h30m` or `7d`.")
+    }
+}
+
+priv fn duration_from(written: str) -> Option<std.time.Duration> {
+    let seconds: u64 = 0
+    let digits = ""
+    for i in 0..written.len() {
+        let c = written.byte(i)
+        if c == ' ' { continue }
+        if is_digit(c) {
+            digits.push(written[i..i + 1])
+            continue
+        }
+        let unit: u64 = match std.text.ascii_lower_str(written[i..i + 1].clone()) {
+            "s" => 1, "m" => 60, "h" => 3_600, "d" => 86_400, "w" => 604_800, _ => return .None,
+        }
+        if digits.is_empty() || digits.len() > 6 { return .None }
+        seconds += (std.num.parse_u64(digits) ?? return .None) * unit
+        digits = ""
+    }
+    if !digits.is_empty() || seconds == 0 || seconds > 3_155_760_000 { .None } else { .Some(std.time.seconds(seconds.to_i64())) }
+}

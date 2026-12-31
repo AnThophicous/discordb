@@ -1,0 +1,119 @@
+namespace discordb
+
+pub struct CommandAttributes {
+    pub name: str = "",
+    pub description: str = "",
+    pub menu: MenuPlace = .User,
+    pub place: Place = .Anywhere,
+    pub permission: Permission = .Administrator,
+    pub permissions: str = "",
+    pub bot_permission: Permission = .Administrator,
+    pub bot_permissions: str = "",
+    pub nsfw: bool = false,
+    pub user_install: bool = false,
+    pub owner_only: bool = false,
+    pub private: bool = false,
+    pub cooldown: i64 = 0,
+    pub min: i64 = 0,
+    pub max: i64 = 0,
+    pub min_length: i64 = 0,
+    pub max_length: i64 = 0,
+    pub channels: str = "",
+    pub file_types: str = "",
+    pub suggests: bool = false,
+}
+
+@deriver(
+    discordb.internal.derive_command,
+    attrs: CommandAttributes,
+    outputs: ["default"],
+    uses: [
+        CommandSpec, OptionSpec, Given, Permissions, Place, MenuPlace, std.Option, std.Vec,
+        discordb.internal.add_option, discordb.internal.add_subcommand, discordb.internal.unknown_subcommand,
+        discordb.internal.required, discordb.internal.optional, discordb.internal.is_given,
+        discordb.internal.chosen, discordb.internal.target,
+    ],
+)
+pub trait Command {
+    fn spec() -> CommandSpec;
+    fn read(given: Given, level: u64) -> Self fails { Error };
+}
+
+pub trait Target {
+    fn read_target(given: Given) -> Self fails { Error };
+}
+
+impl Target for User {
+    fn read_target(given: Given) -> Self fails { Error } {
+        given.data.resolved.users.get_cloned(target_id(given)?) ?? fail odd_value("a user")
+    }
+}
+
+impl Target for Member {
+    fn read_target(given: Given) -> Self fails { Error } {
+        let id = target_id(given)?
+        let .Some(member) = given.data.resolved.members.get_cloned(id) else { fail sorry("That person isn't in this server.") }
+        member.user = given.data.resolved.users.get_cloned(id)
+        member
+    }
+}
+
+impl Target for Message {
+    fn read_target(given: Given) -> Self fails { Error } {
+        given.data.resolved.messages.get_cloned(target_id(given)?) ?? fail odd_value("a message")
+    }
+}
+
+priv fn target_id(given: Given) -> str fails { Error } {
+    if given.data.target_id is .Some(id) { "$id" } else { fail odd_value("a user or a message") }
+}
+
+pub fn discordb.internal.target<T: Target>(given: Given) -> T fails { Error } { T.read_target(given)? }
+
+pub fn discordb.internal.add_option<T: Argument>(mut c: CommandSpec, more: OptionSpec) {
+    let option = more.clone()
+    T.describe(mut option)
+    if more.min.is_some() { option.min = more.min }
+    if more.max.is_some() { option.max = more.max }
+    if more.min_length.is_some() { option.min_length = more.min_length }
+    if more.max_length.is_some() { option.max_length = more.max_length }
+    c.options.push(option)
+}
+
+pub fn discordb.internal.add_subcommand<C: Command>(mut c: CommandSpec, name: str) {
+    let sub = C.spec()
+    sub.name = name.clone()
+    c.subcommands.push(sub)
+}
+
+priv fn options_at(given: Given, level: u64) -> Vec<FilledOption> {
+    let here = given.data.options.clone()
+    for _ in 0..level { here = if here.is_empty() { [] } else { here[0].options.clone() } }
+    here
+}
+
+priv fn filled(given: Given, level: u64, name: str) -> Option<std.json.Value> {
+    for o in options_at(given, level) { if o.name == name { return o.value.clone() } }
+    .None
+}
+
+pub fn discordb.internal.chosen(given: Given, level: u64) -> str {
+    let here = options_at(given, level)
+    if here.is_empty() { "" } else { here[0].name.clone() }
+}
+
+pub fn discordb.internal.unknown_subcommand<C>(given: Given, level: u64) -> C fails { Error } {
+    fail Error.Unexpected("there is no subcommand `${discordb.internal.chosen(given, level)}`")
+}
+
+pub fn discordb.internal.is_given(given: Given, level: u64, name: str) -> bool { filled(given, level, name).is_some() }
+
+pub fn discordb.internal.required<T: Argument>(given: Given, level: u64, name: str) -> T fails { Error } {
+    let .Some(value) = filled(given, level, name) else { fail Error.Unexpected("the option `$name` is missing") }
+    T.read(value, given)?
+}
+
+pub fn discordb.internal.optional<T: Argument>(given: Given, level: u64, name: str) -> Option<T> fails { Error } {
+    let .Some(value) = filled(given, level, name) else { return .None }
+    .Some(T.read(value, given)?)
+}

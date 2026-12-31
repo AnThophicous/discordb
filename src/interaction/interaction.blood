@@ -1,0 +1,62 @@
+namespace discordb
+
+@derive(std.Json)
+pub struct Picked {
+    pub users: Map<str, User> = Map.new(),
+    pub members: Map<str, Member> = Map.new(),
+    pub roles: Map<str, Role> = Map.new(),
+    pub channels: Map<str, Channel> = Map.new(),
+    pub messages: Map<str, Message> = Map.new(),
+    pub attachments: Map<str, Attachment> = Map.new(),
+}
+
+@derive(std.Json)
+priv struct FilledOption {
+    name: str = "",
+    r#type: u64 = 0,
+    value: Option<std.json.Value> = .None,
+    options: Vec<FilledOption> = [],
+    focused: bool = false,
+}
+
+@derive(std.Json)
+priv struct InteractionData {
+    name: str = "",
+    r#type: u64 = 0,
+    options: Vec<FilledOption> = [],
+    resolved: Picked = Picked {},
+    target_id: Option<Snowflake> = .None,
+    custom_id: str = "",
+    component_type: u64 = 0,
+    values: Vec<str> = [],
+    components: Option<std.json.Value> = .None,
+}
+
+@derive(std.Json)
+priv struct Interaction {
+    id: InteractionId,
+    application_id: ApplicationId,
+    r#type: u64,
+    data: InteractionData = InteractionData {},
+    guild_id: Option<GuildId> = .None,
+    channel_id: Option<ChannelId> = .None,
+    channel: Option<Channel> = .None,
+    member: Option<Member> = .None,
+    user: Option<User> = .None,
+    token: str,
+    message: Option<Message> = .None,
+    app_permissions: Permissions = Permissions {},
+    locale: str = "",
+    guild_locale: Option<str> = .None,
+    attachment_size_limit: u64 = 0,
+}
+
+priv fn Interaction.person(i: Interaction) -> User fails { Error } {
+    if i.user is .Some(u) { return u.clone() }
+    if i.member is .Some(m) && m.user is .Some(u) { return u.clone() }
+    fail Error.Unexpected("an interaction without a person")
+}
+
+priv fn deed_of(i: Interaction) -> Option<Deed> {
+    match i.r#type { 2 => .Some(.Command), 3 => .Some(.Press), 4 => .Some(.Typing), 5 => .Some(.Form), _ => .None }
+}

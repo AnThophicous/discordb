@@ -1,0 +1,246 @@
+namespace discordb
+
+priv const COMMAND_SHAPE: str = "a command is a struct with its options, or an enum that holds one such struct for each subcommand"
+priv const COMMAND_KEYS: str = "name description menu place permission permissions bot_permission bot_permissions nsfw user_install owner_only private cooldown"
+priv const OPTION_KEYS: str = "name description min max min_length max_length channels file_types suggests"
+
+@budget(max_steps: 400000000)
+pub fn discordb.internal.derive_command(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { command_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn command_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let attrs = std.meta.def_attrs(s, s.target)
+    allow_keys(info.name, attrs, COMMAND_KEYS, "a command")?
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let head = command_head(mut b, s, info, attrs)?
+    let (spec, read) = match info.shape {
+        std.meta.DefShape.Struct { fields, .. } => {
+            if std.meta.has_attr(attrs, "menu")? { menu_parts(mut b, s, info.name, head, fields)? }
+            else { slash_parts(mut b, s, own, info.name, head, fields)? }
+        },
+        std.meta.DefShape.Enum { variants, .. } => {
+            if std.meta.has_attr(attrs, "menu")? { fail refuse(info.name, "a command in a menu has no subcommands") }
+            group_parts(mut b, s, own, info.name, head, variants)?
+        },
+        _ => fail refuse("", COMMAND_SHAPE),
+    }
+    std.meta.items(b, [implement(s.trait_def, own, [("spec", spec), ("read", read)])])
+}
+
+priv fn allow_keys(at: str, attrs: Vec<std.meta.AttrArg>, keys: str, what: str) fails { std.meta.Refused } {
+    for a in attrs { if !keys.split(" ").contains(a.key) { fail refuse(at, "`${a.key}` doesn't go on $what") } }
+}
+
+priv fn readable(name: str) -> str {
+    let out = std.text.replace(snake(name), "_", " ")
+    if out.is_empty() { return out }
+    "${std.text.ascii_upper_str(out[0..1].clone())}${out[1..]}"
+}
+
+priv fn described(at: str, attrs: Vec<std.meta.AttrArg>, name: str) -> str fails { std.meta.Refused } {
+    let text = std.meta.attr_str(attrs, "description", readable(name))?
+    let n = characters(text)
+    if n == 0 || n > 100 { fail refuse(at, "a description has 1 to 100 characters, and this one has $n") }
+    text
+}
+
+priv fn check_command_name(at: str, name: str) fails { std.meta.Refused } {
+    let n = characters(name)
+    let fits = n > 0 && n <= 32
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c < 0x80 && !(c >= 'a' && c <= 'z' || is_digit(c) || c == '_' || c == '-') { fits = false }
+    }
+    if !fits { fail refuse(at, "`$name` can't be a name on Discord: use up to 32 small letters, digits, `-` and `_`") }
+}
+
+priv fn permission_bits(at: str, attrs: Vec<std.meta.AttrArg>, one: str, many: str) -> u64 fails { std.meta.Refused } {
+    let bits: u64 = 0
+    let names: Vec<str> = if std.meta.attr_variant(attrs, one)? is .Some(name) { [name] } else { [] }
+    for name in std.meta.attr_str(attrs, many, "")?.split(",") { if !name.trim().is_empty() { names.push(name.trim()) } }
+    for name in names {
+        let found: Option<Permission> = std.FromName.from_name(name)
+        if found.is_none() { found = std.FromName.from_name(snake(name)) }
+        let .Some(p) = found else { fail refuse(at, "there is no permission `$name`") }
+        bits |= Permissions.of([p]).bits
+    }
+    bits
+}
+
+priv fn command_head(
+    mut b: std.meta.Builder, s: std.meta.Schema, info: std.meta.DefInfo, attrs: Vec<std.meta.AttrArg>,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let at = info.name
+    let in_menu = std.meta.attr_variant(attrs, "menu")?
+    let name = std.meta.attr_str(attrs, "name", if in_menu.is_some() { readable(at) } else { snake(at) })?
+    if in_menu.is_none() { check_command_name(at, name)? }
+    let description = described(at, attrs, at)?
+    let bits = permission_bits(at, attrs, "permission", "permissions")?
+    let bot_bits = permission_bits(at, attrs, "bot_permission", "bot_permissions")?
+    let chosen_place = std.meta.attr_variant(attrs, "place")?
+    if bits != 0 && chosen_place == .Some("DirectMessages") { fail refuse(at, "nobody has permissions in direct messages") }
+    let place_name = chosen_place ?? if bits != 0 { "Servers" } else { "Anywhere" }
+    let cooldown = std.meta.attr_int(attrs, "cooldown", 0)?
+    if cooldown < 0 || cooldown > 86_400 { fail refuse(at, "`cooldown` is a number of seconds, up to a day") }
+    let cooldown_s = cooldown.to_u64()
+    let nsfw = std.meta.attr_bool(attrs, "nsfw")?
+    let user_install = std.meta.attr_bool(attrs, "user_install")?
+    let owner_only = std.meta.attr_bool(attrs, "owner_only")?
+    let private_answers = std.meta.attr_bool(attrs, "private")?
+    let spec = std.meta.declared_use(s, "discordb.CommandSpec")?
+    let set = std.meta.declared_use(s, "discordb.Permissions")?
+    let places = std.meta.declared_use(s, "discordb.Place")?
+    let menus = std.meta.declared_use(s, "discordb.MenuPlace")?
+    let menu: std.meta.Expr = if in_menu is .Some(where_in) {
+        quote { std.Option.Some { value: $menus.$where_in {} } }
+    } else { quote { std.Option.None } }
+    quote {
+        $spec {
+            name: $name, description: $description, menu: $menu, permissions: $set { bits: $bits },
+            bot_permissions: $set { bits: $bot_bits }, place: $places.$place_name {}, nsfw: $nsfw,
+            user_install: $user_install, owner_only: $owner_only, private: $private_answers, cooldown_s: $cooldown_s,
+        }
+    }
+}
+
+priv fn spec_block(
+    mut b: std.meta.Builder, s: std.meta.Schema, head: std.meta.Expr, steps: Vec<std.meta.Expr>,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let ty = std.meta.named_ty(mut b, std.meta.declared_use(s, "discordb.CommandSpec")?)
+    let tail = std.meta.local(mut b, "spec")
+    let block = std.meta.block_tail(mut b, steps, tail)
+    std.meta.let_expr(mut b, "spec", ty, head, block)
+}
+
+priv fn menu_parts(
+    mut b: std.meta.Builder, s: std.meta.Schema, at: str, head: std.meta.Expr, fields: Vec<std.meta.Field>,
+) -> (std.meta.Expr, std.meta.Expr) fails { std.meta.Refused } {
+    if fields.len() != 1 { fail refuse(at, "a command in a menu has one field: the `User`, `Member` or `Message` it was used on") }
+    let target = std.meta.declared_use(s, "discordb.internal.target")?
+    let ty = fields[0].ty
+    let given = std.meta.param(mut b, 0)
+    let inits: Vec<std.meta.FieldInit> = [std.meta.FieldInit { name: fields[0].name.clone(), value: quote { $target::<$ty>($given)? } }]
+    let made = std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+    (head, made)
+}
+
+priv struct OptionPlan { ty: std.meta.Ty, required: bool, optional: bool, name: str, blank: std.meta.Expr }
+
+priv fn number_limit(mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>, key: str) -> std.meta.Expr fails { std.meta.Refused } {
+    if !std.meta.has_attr(attrs, key)? { return quote { std.Option.None } }
+    let bits = std.f64.to_bits(std.meta.attr_int(attrs, key, 0)?.to_f64())
+    let written = std.meta.push_expr(mut b, .Lit { lit: std.meta.Literal.F64 { bits } })
+    quote { std.Option.Some { value: $written } }
+}
+
+priv fn length_limit(mut b: std.meta.Builder, at: str, attrs: Vec<std.meta.AttrArg>, key: str) -> std.meta.Expr fails { std.meta.Refused } {
+    if !std.meta.has_attr(attrs, key)? { return quote { std.Option.None } }
+    let n = std.meta.attr_int(attrs, key, 0)?
+    if n < 0 || n > 6000 { fail refuse(at, "`$key` goes from 0 to 6000") }
+    let written = n.to_u64()
+    quote { std.Option.Some { value: $written } }
+}
+
+priv fn slash_parts(
+    mut b: std.meta.Builder, s: std.meta.Schema, own: std.meta.Ty, at: str, head: std.meta.Expr, fields: Vec<std.meta.Field>,
+) -> (std.meta.Expr, std.meta.Expr) fails { std.meta.Refused } {
+    if fields.len() > 25 { fail refuse(at, "Discord allows 25 options") }
+    let add_option = std.meta.declared_use(s, "discordb.internal.add_option")?
+    let required = std.meta.declared_use(s, "discordb.internal.required")?
+    let optional = std.meta.declared_use(s, "discordb.internal.optional")?
+    let is_given = std.meta.declared_use(s, "discordb.internal.is_given")?
+    let steps: Vec<std.meta.Expr> = []
+    let inits: Vec<std.meta.FieldInit> = []
+    let later: Vec<std.meta.Expr> = []
+    let seen: Set<str> = Set.new()
+    let after_optional = false
+    for f in fields {
+        let place = "$at.${f.name}"
+        allow_keys(place, f.attrs, OPTION_KEYS, "an option")?
+        let name = std.meta.attr_str(f.attrs, "name", f.name)?
+        check_command_name(place, name)?
+        if !seen.insert(name.clone()) { fail refuse(place, "two options are called `$name`") }
+        let help = described(place, f.attrs, f.name)?
+        let inner = std.meta.instance_item(s, f.ty, "std.Option")
+        let has_default = !(f.r#default is std.meta.Default.Required)
+        let must = inner.is_none() && !has_default
+        if must && after_optional { fail refuse(place, "options that people must fill in come before the others") }
+        after_optional = !must
+        let ty = inner ?? f.ty
+        let option = option_literal(mut b, s, place, f.attrs, name, help, must)?
+        let spec = std.meta.local(mut b, "spec")
+        steps.push(quote { $add_option::<$ty>(mut $spec, $option) })
+        let given = std.meta.param(mut b, 0)
+        let level = std.meta.param(mut b, 1)
+        if must { inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $required::<$ty>($given, $level, $name)? } }) }
+        else if inner.is_some() {
+            if has_default { fail refuse(place, "an `Option` that is left out is `.None`: take the default away") }
+            inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $optional::<$ty>($given, $level, $name)? } })
+        } else {
+            let made = std.meta.local(mut b, "made")
+            let field = std.meta.field_expr(mut b, made, f.name)
+            let assign = std.meta.push_expr(mut b, .Assign { place: field, value: quote { $required::<$ty>($given, $level, $name)? } })
+            let nothing = std.meta.unit(mut b)
+            later.push(std.meta.if_expr(mut b, quote { $is_given($given, $level, $name) }, assign, nothing))
+        }
+    }
+    let start = std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+    let done = std.meta.local(mut b, "made")
+    let block = std.meta.block_tail(mut b, later, done)
+    let read = std.meta.let_expr(mut b, "made", own, start, block)
+    (spec_block(mut b, s, head, steps)?, read)
+}
+
+priv fn option_literal(
+    mut b: std.meta.Builder, s: std.meta.Schema, at: str, attrs: Vec<std.meta.AttrArg>, name: str, help: str, must: bool,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let option = std.meta.declared_use(s, "discordb.OptionSpec")?
+    let min = number_limit(mut b, attrs, "min")?
+    let max = number_limit(mut b, attrs, "max")?
+    let min_length = length_limit(mut b, at, attrs, "min_length")?
+    let max_length = length_limit(mut b, at, attrs, "max_length")?
+    let suggests = std.meta.attr_bool(attrs, "suggests")?
+    quote {
+        $option {
+            name: $name, description: $help, required: $must, min: $min, max: $max, min_length: $min_length,
+            max_length: $max_length, suggests: $suggests,
+        }
+    }
+}
+
+priv fn group_parts(
+    mut b: std.meta.Builder, s: std.meta.Schema, own: std.meta.Ty, at: str, head: std.meta.Expr, variants: Vec<std.meta.Variant>,
+) -> (std.meta.Expr, std.meta.Expr) fails { std.meta.Refused } {
+    if variants.is_empty() || variants.len() > 25 { fail refuse(at, "a command has 1 to 25 subcommands") }
+    let add_subcommand = std.meta.declared_use(s, "discordb.internal.add_subcommand")?
+    let chosen = std.meta.declared_use(s, "discordb.internal.chosen")?
+    let this = s.trait_def
+    let steps: Vec<std.meta.Expr> = []
+    let arms: Vec<std.meta.MatchArm> = []
+    for v in variants {
+        let place = "$at.${v.name}"
+        allow_keys(place, v.attrs, "name", "a subcommand: put it over its struct")?
+        if !v.positional || v.fields.len() != 1 { fail refuse(place, COMMAND_SHAPE) }
+        let name = std.meta.attr_str(v.attrs, "name", snake(v.name))?
+        check_command_name(place, name)?
+        let ty = v.fields[0].ty
+        let spec = std.meta.local(mut b, "spec")
+        steps.push(quote { $add_subcommand::<$ty>(mut $spec, $name) })
+        let given = std.meta.param(mut b, 0)
+        let level = std.meta.param(mut b, 1)
+        let inner: std.meta.Expr = quote { $this.read::<$ty>($given, $level + 1)? }
+        let whole = std.meta.positional_variant(mut b, s.target, v.name, [std.meta.FieldInit { name: "0", value: inner }])
+        let pat = std.meta.str_pat(mut b, name)
+        arms.push(std.meta.arm(mut b, pat, whole))
+    }
+    let given = std.meta.param(mut b, 0)
+    let level = std.meta.param(mut b, 1)
+    let unknown = std.meta.declared_use(s, "discordb.internal.unknown_subcommand")?
+    let other = std.meta.wild_pat(mut b)
+    arms.push(std.meta.arm(mut b, other, quote { $unknown::<$own>($given, $level)? }))
+    let read = std.meta.match_expr(mut b, quote { $chosen($given, $level) }, arms)
+    (spec_block(mut b, s, head, steps)?, read)
+}

@@ -1,0 +1,65 @@
+namespace discordb
+
+@derive(Eq, Show, Command)
+@discordb.Command(description: "Answers pong")
+struct PingTest {}
+
+@derive(Eq, Show, Command)
+@discordb.Command(name: "ban", permission: .BanMembers, bot_permission: .BanMembers, cooldown: 5, private: true)
+struct BanTest {
+    @discordb.Command(description: "Who leaves")
+    who: UserId,
+    @discordb.Command(max: 7)
+    days: u64 = 1,
+    reason: Option<str>,
+}
+
+@derive(Command)
+@discordb.Command(name: "note", place: .Servers)
+enum NoteTest { Add(NoteAdd), Remove(NoteRemove) }
+
+@derive(Eq, Show, Command)
+struct NoteAdd { words: str }
+
+@derive(Eq, Show, Command)
+struct NoteRemove { number: u64 }
+
+@derive(Command)
+@discordb.Command(menu: .User, name: "Show avatar")
+struct AvatarTest { who: User }
+
+priv fn given(json: str) -> Given fails { std.json.Bad } { Given { data: std.json.decode<InteractionData>(json)? } }
+
+test "a struct becomes the command that Discord wants" {
+    assert command_json(PingTest.spec()) == r#"{"type":1,"name":"ping_test","description":"Answers pong","contexts":[0,1],"integration_types":[0]}"#
+    let ban = BanTest.spec()
+    assert ban.private && ban.cooldown_s == 5 && ban.bot_permissions.can(.BanMembers)
+    assert command_json(ban) == r#"{"type":1,"name":"ban","description":"Ban test","options":[{"type":6,"name":"who","description":"Who leaves","required":true},{"type":4,"name":"days","description":"Days","min_value":0,"max_value":7},{"type":3,"name":"reason","description":"Reason"}],"default_member_permissions":"4","contexts":[0],"integration_types":[0]}"#
+}
+
+test "what people fill in becomes the struct" {
+    let all = given(r#"{"options":[{"name":"who","value":"7"},{"name":"days","value":3},{"name":"reason","value":"spam"}]}"#)?
+    assert BanTest.read(all, 0)? == BanTest { who: UserId.new(7), days: 3, reason: .Some("spam") }
+    let few = given(r#"{"options":[{"name":"who","value":"7"}]}"#)?
+    assert BanTest.read(few, 0)? == BanTest { who: UserId.new(7), reason: .None }
+    assert (try BanTest.read(given("{}")?, 0)) is .Err(.Unexpected(_))
+}
+
+test "an enum becomes subcommands" {
+    let json = command_json(NoteTest.spec())
+    assert json.contains(r#""options":[{"type":1,"name":"add","description":"Note add","options":[{"type":3,"name":"words""#)
+    let filled = given(r#"{"options":[{"name":"remove","type":1,"options":[{"name":"number","value":4}]}]}"#)?
+    assert NoteTest.read(filled, 0)? is .Remove(r) && r == NoteRemove { number: 4 }
+}
+
+test "a command in the menu of a user gets that user" {
+    assert command_json(AvatarTest.spec()).starts_with(r#"{"type":2,"name":"Show avatar","contexts""#)
+    let filled = given(r#"{"target_id":"9","resolved":{"users":{"9":{"id":"9","username":"ana"}}}}"#)?
+    assert AvatarTest.read(filled, 0)?.who.name() == "ana"
+}
+
+test "time spans are read the way people write them" {
+    assert duration_from("2h30m") == .Some(std.time.seconds(9_000))
+    assert duration_from("7d") == .Some(std.time.seconds(604_800))
+    for odd in ["", "10", "m", "10x", "9999999s"] { assert duration_from(odd).is_none() }
+}
