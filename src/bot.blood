@@ -1,0 +1,110 @@
+namespace discordb
+
+pub shareable service Bot {
+    fn send(request: Request) -> Response fails { Error };
+    fn settings() -> Settings;
+    fn health() -> Health;
+    fn write_log(level: Level, text: str);
+    priv fn open(_opening: Opening) {}
+    priv fn token() -> str { "" }
+    priv fn note(_note: Note) {}
+    priv fn expect(_ticket: Ticket) {}
+    priv fn way(_id: InteractionId) -> Way { .Extra }
+    priv fn stage(_id: InteractionId, _stage: Stage) {}
+    priv fn finish(_id: InteractionId) -> Way { .Extra }
+    priv fn overdue() -> Vec<Ticket> { [] }
+    priv fn post(_shard: Option<u64>, _message: str) {}
+    priv fn collect(_shard: u64) -> Vec<str> { [] }
+}
+
+priv struct Opening { settings: Settings = Settings {}, token: str = "" }
+
+priv struct Outgoing { shard: u64, message: str }
+
+priv struct Desk {
+    settings: Settings = Settings {},
+    token: str = "",
+    health: Health = Health {},
+    answers: Answers = Answers {},
+    outgoing: Vec<Outgoing> = [],
+}
+
+pub layer Bot.Live: Bot
+    needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let room: std.sync.Mutex<Mailroom> = std.sync.Mutex.new(Mailroom {})
+    let desk: std.sync.Mutex<Desk> = std.sync.Mutex.new(Desk {})
+    let journal: std.sync.Mutex<LogFile> = std.sync.Mutex.new(LogFile {})
+
+    fn send(request: Request) -> Response fails { Error } {
+        let (token, patience_ms) = desk.with { d => (d.token.clone(), d.settings.limits.patience_ms) }
+        if request.signed && token.is_empty() { fail .NoToken }
+        deliver(room, token, patience_ms, request)?
+    }
+    fn settings() -> Settings { desk.with { d => d.settings.clone() } }
+    fn health() -> Health {
+        let h = desk.with { d => d.health.clone() }
+        h.requests = room.with { m => m.counts }
+        h.written_ms = wall_ms()
+        h
+    }
+    fn write_log(level: Level, text: str) {
+        let logs = desk.with { d => d.settings.logs.clone() }
+        if level < logs.level { return }
+        let line = log_line(log_time(), level, text)
+        if logs.console { std.sys.Stdio.eprintln(line.trim_end()) }
+        journal.with { mut f => keep_line(mut f, logs, line) }
+        if level == .Error { desk.with { mut d => note_down(mut d.health, .Problem(one_line(text))) } }
+    }
+    fn open(opening: Opening) {
+        let now = wall_ms()
+        desk.with { mut d => {
+            d.settings = opening.settings.clone()
+            d.token = opening.token.clone()
+            d.health.name = opening.settings.bot.name.clone()
+            d.health.version = opening.settings.bot.version.clone()
+            d.health.started_ms = now
+        } }
+    }
+    fn token() -> str { desk.with { d => d.token.clone() } }
+    fn note(note: Note) { desk.with { mut d => note_down(mut d.health, note) } }
+    fn expect(ticket: Ticket) {
+        let now = now_ms()
+        desk.with { mut d => expect_answer(mut d.answers, ticket, now) }
+    }
+    fn way(id: InteractionId) -> Way { desk.with { mut d => way_of(mut d.answers, id) } }
+    fn stage(id: InteractionId, stage: Stage) { desk.with { mut d => set_stage(mut d.answers, id, stage) } }
+    fn finish(id: InteractionId) -> Way { desk.with { mut d => finish_answer(mut d.answers, id) } }
+    fn overdue() -> Vec<Ticket> {
+        let now = now_ms()
+        desk.with { mut d => overdue(mut d.answers, now) }
+    }
+    fn post(shard: Option<u64>, message: str) {
+        desk.with { mut d => {
+            for s in d.health.shards {
+                if shard.is_none() || shard == .Some(s.id) { d.outgoing.push(Outgoing { shard: s.id, message: message.clone() }) }
+            }
+        } }
+    }
+    fn collect(shard: u64) -> Vec<str> {
+        desk.with { mut d => {
+            if d.outgoing.is_empty() { return [] }
+            let mine = [o.message.clone() for o in d.outgoing if o.shard == shard]
+            d.outgoing.retain { o => o.shard != shard }
+            mine
+        } }
+    }
+}
+
+priv fn wall_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1_000_000 }
+
+pub fn health() -> Health needs { Bot } { Bot.health() }
+
+pub fn log(text: str) needs { Bot } { Bot.write_log(.Info, text) }
+
+pub fn warn(text: str) needs { Bot } { Bot.write_log(.Warn, text) }
+
+pub fn debug(text: str) needs { Bot } { Bot.write_log(.Debug, text) }
+
+pub fn appear(presence: Presence) needs { Bot } { Bot.post(.None, gateway_frame(3, presence_json(presence))) }
+
+priv fn gateway_frame(op: u64, data: str) -> str { "{\"op\":$op,\"d\":$data}" }

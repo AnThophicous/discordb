@@ -1,0 +1,55 @@
+namespace discordb
+
+priv const MOST_FIELDS: u64 = 5
+
+priv struct Complaint { code: u64 = 0, message: str = "" }
+
+priv fn complaint_of(body: [u8], status: u16) -> Complaint {
+    let v = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return Complaint { message: status_words(status) } }
+    let message = json_text(v, "message")
+    if message.is_empty() { message = status_words(status) }
+    let fields: Vec<str> = []
+    if v.get_view("errors") is .Some(errors) { field_problems(errors, "", mut fields) }
+    if !fields.is_empty() {
+        if fields.len() > MOST_FIELDS {
+            let more = fields.len() - MOST_FIELDS
+            fields.truncate(MOST_FIELDS)
+            fields.push("and $more more")
+        }
+        message.push(": ")
+        message.push(std.text.join(fields, "; "))
+    }
+    Complaint { code: json_number(v, "code"), message }
+}
+
+priv fn field_problems(v: std.json.Value, path: str, mut out: Vec<str>) {
+    let .Object { keys, values } = v else { return }
+    for i in 0..keys.len() {
+        let key = keys.get(i)
+        let value = values.get(i)
+        if key == "_errors" {
+            if value is .List { items } {
+                for j in 0..items.len() {
+                    let what = json_text(items.get(j), "message")
+                    out.push(if path.is_empty() { what } else { "$path: $what" })
+                }
+            }
+            continue
+        }
+        field_problems(value, if path.is_empty() { key.clone() } else { "$path.$key" }, mut out)
+    }
+}
+
+priv fn status_words(status: u16) -> str {
+    match status {
+        400 => "the request isn't right",
+        401 => "the token isn't valid",
+        403 => "the bot isn't allowed to do this",
+        404 => "it doesn't exist",
+        405 => "this can't be done here",
+        413 => "it is too large",
+        429 => "too many requests",
+        _ if status >= 500 => "Discord is having trouble",
+        _ => "no reason given",
+    }
+}

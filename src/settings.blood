@@ -1,0 +1,63 @@
+namespace discordb
+
+@derive(Eq, Default)
+pub struct Settings {
+    pub bot: Identity = Identity {},
+    pub token_env: str = "DISCORD_TOKEN",
+    pub presence: Presence = Presence {},
+    pub commands: CommandSettings = CommandSettings {},
+    pub extra_intents: Vec<str> = [],
+    pub show_warnings: bool = false,
+    pub logs: LogSettings = LogSettings {},
+    pub replies: ReplySettings = ReplySettings {},
+    pub limits: Limits = Limits {},
+    pub health_file: str = ".discordb/health.json",
+}
+
+@derive(Eq, Default)
+pub struct Identity {
+    pub name: str = "bot",
+    pub version: str = "0.1.0",
+    pub license: str = "",
+    pub description: str = "",
+    pub authors: Vec<str> = [],
+    pub repository: str = "",
+}
+
+@derive(Eq, Default)
+pub struct CommandSettings {
+    pub sync: bool = true,
+    pub guild: Option<GuildId> = .None,
+}
+
+@derive(Eq, Default)
+pub struct LogSettings {
+    pub level: Level = .Info,
+    pub console: bool = true,
+    pub file: str = "",
+    pub max_mb: u64 = 10,
+    pub keep: u64 = 5,
+}
+
+@derive(Eq, Default)
+pub struct ReplySettings {
+    pub auto_defer: bool = true,
+    pub error: str = "Something went wrong.",
+    pub done: str = "Done.",
+    pub gone: str = "This isn't available any more.",
+    pub cooldown: str = "Try again in {seconds} seconds.",
+}
+
+@derive(Eq, Default)
+pub struct Limits {
+    pub workers: u64 = 16,
+    pub queue: u64 = 10_000,
+    pub patience_ms: u64 = 60_000,
+    pub closing_ms: u64 = 10_000,
+    pub shards: u64 = 0,
+}
+
+@derive(Copy, Eq, Ord, Show, std.Json, std.FromName)
+pub enum Level { Debug, Info, Warn, Error }
+
+impl std.Default for Level { fn default() -> Self { .Info } }

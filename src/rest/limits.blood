@@ -1,0 +1,130 @@
+namespace discordb
+
+priv const PER_SECOND: u64 = 50
+priv const MAX_REFUSED: u64 = 9_000
+priv const MINUTE_MS: u64 = 60_000
+priv const FIRST_ANSWER_MS: u64 = 15
+
+@derive(Eq)
+priv struct Lane { kind: str, owner: str, free: bool = false }
+
+priv fn all_digits(text: str) -> bool {
+    if text.is_empty() { return false }
+    for i in 0..text.len() { if !is_digit(text.byte(i)) { return false } }
+    true
+}
+
+priv fn lane_of(r: Request) -> Lane {
+    let parts = r.path.split("?")[0].split("/")
+    let owner = ""
+    let kind = method_text(r.method)
+    let top: str = if parts.len() > 1 { parts[1].clone() } else { "" }
+    for i in 1..parts.len() {
+        let part = parts[i]
+        let named = if i == 2 && (top == "channels" || top == "guilds" || top == "webhooks") {
+            owner = part.clone()
+            "{owner}"
+        } else if i == 3 && top == "webhooks" && !all_digits(part) {
+            owner.push("/")
+            owner.push(part)
+            "{token}"
+        } else if i > 1 && (parts[i - 1] == "reactions" || parts[i - 1] == "invites" || parts[i - 1] == "templates") {
+            "{name}"
+        } else if all_digits(part) { "{id}" } else { part.clone() }
+        kind.push("/")
+        kind.push(named)
+    }
+    Lane { kind, owner, free: top == "interactions" }
+}
+
+@derive(Copy)
+priv struct Bucket { left: u64, reset_ms: u64, waiting: bool = false }
+
+priv struct Traffic {
+    names: Map<str, (str, u64)> = Map.new(),
+    buckets: Map<str, Bucket> = Map.new(),
+    pause_until: u64 = 0,
+    second: u64 = 0,
+    sent: u64 = 0,
+    refused: Vec<(u64, u64)> = [],
+}
+
+priv fn bucket_key(t: Traffic, lane: Lane) -> str {
+    let name = if t.names.get_view(lane.kind) is .Some(known) { known.0.clone() } else { lane.kind.clone() }
+    "$name ${lane.owner}"
+}
+
+priv fn take_turn(mut t: Traffic, lane: Lane, signed: bool, now: u64) -> u64 {
+    if lane.free { return 0 }
+    if signed && t.pause_until > now { return t.pause_until - now }
+    let key = bucket_key(t, lane)
+    let bucket = t.buckets.get_cloned(key) ?? Bucket { left: 0, reset_ms: 0 }
+    if bucket.reset_ms <= now && !bucket.waiting { bucket.left = room(t, lane); bucket.waiting = true }
+    if bucket.left == 0 { return if bucket.reset_ms > now { bucket.reset_ms - now } else { FIRST_ANSWER_MS } }
+    if signed {
+        if now >= t.second + 1000 { t.second = now; t.sent = 0 }
+        if t.sent >= PER_SECOND { return t.second + 1000 - now }
+        t.sent += 1
+    }
+    bucket.left -= 1
+    t.buckets.insert(key, bucket)
+    0
+}
+
+priv fn room(t: Traffic, lane: Lane) -> u64 {
+    if t.names.get_view(lane.kind) is .Some(known) { std.num.max(known.1, 1) } else { 1 }
+}
+
+priv struct Said {
+    bucket: str = "",
+    limit: u64 = 0,
+    left: Option<u64> = .None,
+    reset_after_ms: u64 = 0,
+}
+
+priv fn learn(mut t: Traffic, lane: Lane, said: Said, now: u64) {
+    if lane.free { return }
+    let before = bucket_key(t, lane)
+    let held: Bucket = t.buckets.get_cloned(before) ?? Bucket { left: 0, reset_ms: 0 }
+    if said.bucket.is_empty() {
+        t.names.insert(lane.kind.clone(), (lane.kind.clone(), 1_000))
+        t.buckets.insert(before, Bucket { left: 1_000, reset_ms: held.reset_ms })
+        return
+    }
+    let _ = t.buckets.remove(before)
+    t.names.insert(lane.kind.clone(), (said.bucket.clone(), said.limit))
+    let key = bucket_key(t, lane)
+    let left = said.left ?? 0
+    let reset_ms = now + said.reset_after_ms
+    if t.buckets.get_view(key) is .Some(b) {
+        if b.reset_ms > now { left = std.num.min(left, b.left) }
+        reset_ms = std.num.max(reset_ms, b.reset_ms)
+    }
+    t.buckets.insert(key, Bucket { left, reset_ms })
+    if t.buckets.len() > 512 { t.buckets.retain { _, b => b.reset_ms > now || b.waiting } }
+}
+
+priv fn give_back(mut t: Traffic, lane: Lane) {
+    let key = bucket_key(t, lane)
+    if t.buckets.get_cloned(key) is .Some(b) { if b.waiting { let _ = t.buckets.remove(key) } }
+}
+
+priv fn hold(mut t: Traffic, lane: Lane, wait_ms: u64, everyone: bool, now: u64) {
+    if everyone { t.pause_until = std.num.max(t.pause_until, now + wait_ms); return }
+    let key = bucket_key(t, lane)
+    t.buckets.insert(key, Bucket { left: 0, reset_ms: now + wait_ms })
+}
+
+priv fn count_refused(mut t: Traffic, now: u64) -> bool {
+    let minute = now / MINUTE_MS
+    t.refused.retain { r => r.0 + 10 > minute }
+    let last = t.refused.len()
+    if last > 0 && t.refused[last - 1].0 == minute { t.refused[last - 1].1 += 1 } else { t.refused.push((minute, 1)) }
+    refused_lately(t, now) >= MAX_REFUSED
+}
+
+priv fn refused_lately(t: Traffic, now: u64) -> u64 {
+    let total: u64 = 0
+    for r in t.refused { if r.0 + 10 > now / MINUTE_MS { total += r.1 } }
+    total
+}

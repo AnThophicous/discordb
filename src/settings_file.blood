@@ -1,0 +1,245 @@
+namespace discordb
+
+priv const SETTINGS_FILE: str = "discord.toml"
+
+priv struct Reading {
+    settings: Settings = Settings {},
+    wrong: Vec<str> = [],
+    odd: Vec<str> = [],
+}
+
+priv struct Section { name: str, entries: Vec<toml.Entry> = [], read: Vec<str> = [] }
+
+priv struct Reader { text: str, root: toml.Value, wrong: Vec<str> = [], odd: Vec<str> = [], sections: Vec<str> = [] }
+
+priv fn read_settings(text: str) -> Reading {
+    let root = toml.parse(text) catch {
+        bad => return Reading { wrong: ["discord.toml:${bad.line}: ${bad.msg}"] },
+    }
+    let r = Reader { text: text.clone(), root: move root }
+    let s = Settings {}
+    let bot = r.open("bot")
+    s.bot = Identity {
+        name: r.text_at(mut bot, "name", s.bot.name),
+        version: r.text_at(mut bot, "version", s.bot.version),
+        license: r.text_at(mut bot, "license", ""),
+        description: r.text_at(mut bot, "description", ""),
+        authors: r.texts_at(mut bot, "authors"),
+        repository: r.text_at(mut bot, "repository", ""),
+    }
+    r.close(bot)
+    let token = r.open("token")
+    s.token_env = r.text_at(mut token, "env", s.token_env)
+    r.close(token)
+    s.presence = read_presence(mut r)
+    let commands = r.open("commands")
+    s.commands.sync = r.flag_at(mut commands, "sync", s.commands.sync)
+    s.commands.guild = r.guild_at(mut commands, "guild")
+    r.close(commands)
+    let intents = r.open("intents")
+    s.extra_intents = r.texts_at(mut intents, "extra")
+    r.close(intents)
+    let warnings = r.open("warnings")
+    s.show_warnings = r.flag_at(mut warnings, "show", s.show_warnings)
+    r.close(warnings)
+    s.logs = read_logs(mut r)
+    s.replies = read_replies(mut r)
+    s.limits = read_limits(mut r)
+    let health = r.open("health")
+    s.health_file = r.text_at(mut health, "file", s.health_file)
+    r.close(health)
+    r.other_sections()
+    Reading { settings: s, wrong: r.wrong, odd: r.odd }
+}
+
+priv fn read_presence(mut r: Reader) -> Presence {
+    let at = r.open("presence")
+    let status_name = r.text_at(mut at, "status", "online")
+    let kind = r.text_at(mut at, "activity", "")
+    let text = r.text_at(mut at, "text", "")
+    let url = r.text_at(mut at, "url", "")
+    let status: Status = match status_name {
+        "online" => .Online,
+        "idle" => .Idle,
+        "dnd" => .Dnd,
+        "invisible" => .Invisible,
+        _ => { r.complain("presence", "status", "has to be \"online\", \"idle\", \"dnd\" or \"invisible\""); .Online },
+    }
+    let activity = activity_from(kind, text, url)
+    if !kind.is_empty() && activity.is_none() {
+        r.complain("presence", "activity", "has to be \"playing\", \"listening\", \"watching\", \"competing\", \"streaming\" or \"custom\"")
+    }
+    if !kind.is_empty() && text.is_empty() { r.complain("presence", "text", "is missing: it is what people read") }
+    if kind == "streaming" && url.is_empty() { r.complain("presence", "url", "is missing: \"streaming\" needs an address of Twitch or YouTube") }
+    r.close(at)
+    Presence { status, activity }
+}
+
+priv fn read_logs(mut r: Reader) -> LogSettings {
+    let usual = LogSettings {}
+    let at = r.open("logs")
+    let name = r.text_at(mut at, "level", "info")
+    let level: Level = match name {
+        "debug" => .Debug,
+        "info" => .Info,
+        "warn" => .Warn,
+        "error" => .Error,
+        _ => { r.complain("logs", "level", "has to be \"debug\", \"info\", \"warn\" or \"error\""); .Info },
+    }
+    let logs = LogSettings {
+        level,
+        console: r.flag_at(mut at, "console", usual.console),
+        file: r.text_at(mut at, "file", usual.file),
+        max_mb: r.number_at(mut at, "max_mb", usual.max_mb, 1, 1024),
+        keep: r.number_at(mut at, "keep", usual.keep, 0, 1000),
+    }
+    r.close(at)
+    logs
+}
+
+priv fn read_replies(mut r: Reader) -> ReplySettings {
+    let usual = ReplySettings {}
+    let at = r.open("replies")
+    let replies = ReplySettings {
+        auto_defer: r.flag_at(mut at, "auto_defer", usual.auto_defer),
+        error: r.text_at(mut at, "error", usual.error),
+        done: r.text_at(mut at, "done", usual.done),
+        gone: r.text_at(mut at, "gone", usual.gone),
+        cooldown: r.text_at(mut at, "cooldown", usual.cooldown),
+    }
+    r.close(at)
+    replies
+}
+
+priv fn read_limits(mut r: Reader) -> Limits {
+    let usual = Limits {}
+    let at = r.open("limits")
+    let limits = Limits {
+        workers: r.number_at(mut at, "workers", usual.workers, 1, 256),
+        queue: r.number_at(mut at, "queue", usual.queue, 10, 1_000_000),
+        patience_ms: r.number_at(mut at, "patience_ms", usual.patience_ms, 0, 86_400_000),
+        closing_ms: r.number_at(mut at, "closing_ms", usual.closing_ms, 0, 600_000),
+        shards: r.number_at(mut at, "shards", usual.shards, 0, 100_000),
+    }
+    r.close(at)
+    limits
+}
+
+priv fn Reader.open(mut r: Reader, name: str) -> Section {
+    r.sections.push(name.clone())
+    match r.root.get(name) {
+        .Some(.Table { entries }) => Section { name: name.clone(), entries: entries.clone() },
+        .Some(_) => {
+            r.wrong.push("discord.toml: `$name` has to be a section, written `[$name]`")
+            Section { name: name.clone() }
+        },
+        .None => Section { name: name.clone() },
+    }
+}
+
+priv fn Reader.close(mut r: Reader, at: Section) {
+    for e in at.entries {
+        if at.read.contains(e.key) { continue }
+        let line = line_of(r.text, at.name, e.key)
+        let near = nearest(e.key, at.read)
+        let hint = if near.is_empty() { "nothing reads it" } else { "did you mean `$near`?" }
+        r.odd.push("discord.toml:$line: `[${at.name}] ${e.key}`: $hint")
+    }
+}
+
+priv fn Reader.other_sections(mut r: Reader) {
+    let .Table { entries } = r.root else { return }
+    for e in entries {
+        if r.sections.contains(e.key) { continue }
+        let near = nearest(e.key, r.sections)
+        let hint = if near.is_empty() { "nothing reads it" } else { "did you mean `[$near]`?" }
+        r.odd.push("discord.toml:${line_of(r.text, e.key, "")}: `[${e.key}]`: $hint")
+    }
+}
+
+priv fn Reader.complain(mut r: Reader, section: str, key: str, what: str) {
+    r.wrong.push("discord.toml:${line_of(r.text, section, key)}: `[$section] $key` $what")
+}
+
+priv fn Section.take(mut at: Section, key: str) -> Option<toml.Value> {
+    at.read.push(key.clone())
+    for e in at.entries { if e.key == key { return .Some(e.value.clone()) } }
+    .None
+}
+
+priv fn Reader.text_at(mut r: Reader, mut at: Section, key: str, usual: str) -> str {
+    match at.take(key) {
+        .Some(.Str { v }) => v.clone(),
+        .Some(_) => { r.complain(at.name, key, "has to be text, in quotes"); usual.clone() },
+        .None => usual.clone(),
+    }
+}
+
+priv fn Reader.flag_at(mut r: Reader, mut at: Section, key: str, usual: bool) -> bool {
+    match at.take(key) {
+        .Some(.Bool { v }) => v,
+        .Some(_) => { r.complain(at.name, key, "has to be true or false, without quotes"); usual },
+        .None => usual,
+    }
+}
+
+priv fn Reader.number_at(mut r: Reader, mut at: Section, key: str, usual: u64, least: u64, most: u64) -> u64 {
+    let .Some(found) = at.take(key) else { return usual }
+    if found is .Int { v } {
+        if v >= 0 && v.to_u64() >= least && v.to_u64() <= most { return v.to_u64() }
+    }
+    r.complain(at.name, key, "has to be a whole number from $least to $most")
+    usual
+}
+
+priv fn Reader.texts_at(mut r: Reader, mut at: Section, key: str) -> Vec<str> {
+    let .Some(found) = at.take(key) else { return [] }
+    let out: Vec<str> = []
+    if found is .Array { items } {
+        for item in items { if item is .Str { v } { out.push(v.clone()) } }
+        if out.len() == items.len() { return out }
+    }
+    r.complain(at.name, key, "has to be a list of texts, such as [\"one\", \"two\"]")
+    []
+}
+
+priv fn Reader.guild_at(mut r: Reader, mut at: Section, key: str) -> Option<GuildId> {
+    let text = match at.take(key) {
+        .Some(.Str { v }) => v.clone(),
+        .Some(.Int { v }) => "$v",
+        .Some(_) => "?",
+        .None => "",
+    }
+    if text.is_empty() { return .None }
+    .Some(GuildId.from_str(text) catch {
+        std.Malformed { .. } => { r.complain(at.name, key, "has to be the id of a server, such as \"80351110224678912\""); return .None },
+    })
+}
+
+priv fn line_of(text: str, section: str, key: str) -> u64 {
+    let inside = false
+    let header: u64 = 1
+    let n: u64 = 0
+    for line in text.lines() {
+        n += 1
+        let words = line.trim()
+        if words.starts_with("[") {
+            inside = words.starts_with("[$section]")
+            if inside { header = n; if key.is_empty() { return n } }
+        } else if inside && words.starts_with(key) {
+            let rest = words[key.len()..].clone()
+            if rest.trim().starts_with("=") { return n }
+        }
+    }
+    header
+}
+
+priv fn nearest(word: str, known: Vec<str>) -> str {
+    let best = ""
+    let least: u64 = 3
+    for k in known {
+        let .Some(d) = std.text.damerau_levenshtein(word, k, least) else { continue }
+        if d < least { least = d; best = k.clone() }
+    }
+    best
+}

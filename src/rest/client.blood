@@ -1,0 +1,191 @@
+namespace discordb
+
+priv const USER_AGENT: str = "DiscordBot (https://github.com/AnThophicous/discordb, $VERSION)"
+priv const MOST_TRIES: u64 = 4
+priv const LARGEST_ANSWER: u64 = 32 * 1024 * 1024
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct RequestCounts {
+    pub sent: u64 = 0,
+    pub repeated: u64 = 0,
+    pub limited: u64 = 0,
+    pub refused: u64 = 0,
+}
+
+priv struct Mailroom {
+    traffic: Traffic = Traffic {},
+    counts: RequestCounts = RequestCounts {},
+    locked: bool = false,
+}
+
+priv enum Try {
+    Answered { answer: http.ClientResponse }
+    Lost { unseen: bool, why: str }
+}
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+priv fn pause(ms: u64) needs { std.tasks.Tasks } fails { Error } {
+    std.tasks.sleep(std.time.millis(std.num.max(ms, 1).to_i64())) catch { std.tasks.Cancelled {} => fail .Network("the bot is closing") }
+}
+
+priv fn jitter(ms: u64) -> u64 needs { std.sys.Random } {
+    let raw = std.sys.Random.bytes(4) catch { std.os.Errno { .. } => return ms / 2 }
+    if ms == 0 { 0 } else { std.bytes.load_u32_le(raw.view_of(), 0).to_u64() % ms }
+}
+
+priv fn check_path(path: str) fails { Error } {
+    if !path.starts_with("/") || path.starts_with("//") { fail .Invalid("the path `$path` has to start with one slash") }
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c <= 32 || c == 127 || c == '\\' || c == '#' { fail .Invalid("the path has a character that isn't allowed in it") }
+    }
+    for part in path.split("?")[0].split("/") {
+        let plain = std.text.ascii_lower_str(part).replace("%2e", ".")
+        if plain == "." || plain == ".." { fail .Invalid("the path has `..` in it") }
+    }
+}
+
+priv fn timeouts(r: Request, tries: u64) -> http.ClientTimeout {
+    if r.repeat == .Hurry {
+        return http.ClientTimeout { connect_ms: 1500, headers_ms: if tries == 0 { 1000 } else { 1500 }, idle_ms: 1500, total_ms: 2500 }
+    }
+    let bytes: u64 = 0
+    for f in r.files { bytes += f.data.len() }
+    let headers_ms = 10_000 + bytes / 50
+    http.ClientTimeout { connect_ms: 5_000, headers_ms, idle_ms: 10_000, total_ms: headers_ms + 20_000 }
+}
+
+priv fn wire_request(r: Request, token: str, tries: u64) -> http.ClientRequest needs { std.sys.Random } fails { Error } {
+    let method: http.Method = match r.method {
+        .Get => .Get, .Post => .Post, .Patch => .Patch, .Put => .Put, .Delete => .Delete,
+    }
+    let made = http.ClientRequest.new(method, "$API${r.path}")
+        .with_timeout(timeouts(r, tries))
+        .with_max_response_bytes(LARGEST_ANSWER)
+    try {
+        made = made.with_header("User-Agent", USER_AGENT)?
+        if r.signed { made = made.with_header("Authorization", "Bot $token")? }
+        if !r.why.is_empty() {
+            let why = ""
+            std.url.encode_component(mut why, r.why)
+            made = made.with_header("X-Audit-Log-Reason", why)?
+        }
+        if !r.files.is_empty() || !r.form.is_empty() {
+            let boundary = "discordb${jitter(1_000_000_000)}x${jitter(1_000_000_000)}"
+            made = made.with_bytes_body(multipart(r, boundary)).with_header("Content-Type", "multipart/form-data; boundary=$boundary")?
+        } else if !r.body.is_empty() { made = made.with_json_body(r.body) }
+        made
+    } catch { bad => fail .Invalid("a header can't be written: $bad") }
+}
+
+priv fn send_once(req: http.ClientRequest) -> Try needs { http.Client } {
+    try { .Answered { answer: http.Client.execute(req)? } } catch {
+        http.ClientError.Request { kind, .. } => match kind {
+            .Connect { .. } | .Dns { .. } | .Tls { .. } | .Timeout { phase: .Connect } => .Lost { unseen: true, why: "$kind" },
+            _ => .Lost { unseen: false, why: "$kind" },
+        },
+        http.ClientError.Response { kind, .. } => .Lost { unseen: false, why: "$kind" },
+    }
+}
+
+priv fn after_header(answer: http.ClientResponse, name: str) -> u64 {
+    let seconds = std.num.parse_f64(answer.header(name) ?? "") ?? 0.0
+    if !seconds.is_finite() || seconds <= 0.0 { 0 } else { std.f64.ceil(std.num.min(seconds, 86_400.0) * 1000.0).to_u64() }
+}
+
+priv fn header_number(answer: http.ClientResponse, name: str) -> Option<u64> {
+    let .Some(text) = answer.header(name) else { return .None }
+    .Some(std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow {} => return .None })
+}
+
+priv fn said_by(answer: http.ClientResponse) -> Said {
+    Said {
+        bucket: answer.header("X-RateLimit-Bucket") ?? "",
+        limit: header_number(answer, "X-RateLimit-Limit") ?? 1,
+        left: header_number(answer, "X-RateLimit-Remaining"),
+        reset_after_ms: after_header(answer, "X-RateLimit-Reset-After"),
+    }
+}
+
+priv fn may_repeat(r: Request, unseen: bool) -> bool { unseen || r.repeat != .IfUnseen }
+
+priv fn backoff(r: Request, tries: u64) -> u64 needs { std.sys.Random } {
+    if r.repeat == .Hurry { return 50 }
+    let base: u64 = 300 << std.num.min(tries, 6)
+    base + jitter(base)
+}
+
+priv fn deliver(room: std.sync.Mutex<Mailroom>, token: str, patience_ms: u64, r: Request) -> Response
+    needs { http.Client, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { Error } {
+    check_path(r.path)?
+    let lane = lane_of(r)
+    let waited: u64 = 0
+    let tries: u64 = 0
+    loop {
+        if r.signed && room.with({ m => m.locked }) { fail .BadToken }
+        let turn = room.with { mut m => take_turn(mut m.traffic, lane, r.signed, now_ms()) }
+        if turn > 0 {
+            if waited + turn > patience_ms { fail .Limited { wait_ms: turn, request: r.show() } }
+            pause(turn)?
+            waited += turn
+            continue
+        }
+        let went = send_once(wire_request(r, token, tries)?)
+        tries += 1
+        let now = now_ms()
+        room.with { mut m => {
+            m.counts.sent += 1
+            if tries > 1 { m.counts.repeated += 1 }
+        } }
+        match went {
+            .Lost { unseen, why } => {
+                room.with { mut m => give_back(mut m.traffic, lane) }
+                if tries >= MOST_TRIES || !may_repeat(r, unseen) { fail .Network(why.clone()) }
+            },
+            .Answered { answer } => {
+                let status = answer.status
+                if status < 300 {
+                    room.with { mut m => learn(mut m.traffic, lane, said_by(answer), now) }
+                    return Response { status, body: answer.body.clone() }
+                }
+                if status == 429 {
+                    let wait = refused_for(answer)
+                    let shared = (answer.header("X-RateLimit-Scope") ?? "") == "shared"
+                    let everyone = (answer.header("X-RateLimit-Global") ?? "") == "true"
+                    room.with { mut m => {
+                        m.counts.limited += 1
+                        hold(mut m.traffic, lane, wait, everyone, now)
+                        if !shared { let _ = count_refused(mut m.traffic, now) }
+                    } }
+                    if lane.free { pause(wait)?; waited += wait }
+                    if waited > patience_ms { fail .Limited { wait_ms: wait, request: r.show() } }
+                    continue
+                }
+                if status >= 500 {
+                    room.with { mut m => give_back(mut m.traffic, lane) }
+                    if tries >= MOST_TRIES || !may_repeat(r, status == 503) { fail .Unavailable { status, request: r.show() } }
+                } else {
+                    let stop = room.with { mut m => {
+                        learn(mut m.traffic, lane, said_by(answer), now)
+                        m.counts.refused += 1
+                        if status == 401 && r.signed { m.locked = true }
+                        (status == 401 || status == 403) && count_refused(mut m.traffic, now)
+                    } }
+                    if status == 401 && r.signed { fail .BadToken }
+                    if stop { room.with { mut m => hold(mut m.traffic, lane, MINUTE_MS, true, now) } }
+                    let said = complaint_of(answer.body.view_of(), status)
+                    fail .Refused { status, code: said.code, message: said.message, request: r.show() }
+                }
+            },
+        }
+        pause(backoff(r, tries))?
+    }
+}
+
+priv fn refused_for(answer: http.ClientResponse) -> u64 {
+    let v = std.json.Value.parse_bytes(answer.body.view_of()) ?? std.json.Value.Null
+    let seconds = if v.get_view("retry_after") is .Some(n) { n.as_f64() ?? 0.0 } else { 0.0 }
+    let asked = std.f64.ceil(std.num.min(std.num.max(seconds, 0.0), 86_400.0) * 1000.0).to_u64()
+    std.num.max(std.num.max(asked, after_header(answer, "Retry-After")), 50)
+}

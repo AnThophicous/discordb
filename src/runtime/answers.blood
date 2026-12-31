@@ -1,0 +1,72 @@
+namespace discordb
+
+priv const PATIENCE_OF_DISCORD_MS: u64 = 1_800
+priv const INTERACTION_LIFE_MS: u64 = 15 * 60_000
+
+@derive(Copy, Eq, Show, std.Json)
+priv enum Deed { Command, Press, Form, Typing }
+
+@derive(Eq, std.Json)
+priv struct Ticket { id: InteractionId, application_id: ApplicationId, token: str, deed: Deed, hidden: bool = false }
+
+@derive(Copy, Eq)
+priv enum Stage {
+    Open
+    Busy
+    Thinking { hidden: bool }
+    Noted
+    Answered
+}
+
+priv struct Pending { ticket: Ticket, stage: Stage = .Open, came_ms: u64 }
+
+@derive(Copy, Eq, Show)
+priv enum Way {
+    First
+    Fill { hidden: bool }
+    Extra
+    Wait
+}
+
+priv struct Answers { waiting: Map<u64, Pending> = Map.new() }
+
+priv fn expect_answer(mut a: Answers, ticket: Ticket, now: u64) {
+    a.waiting.insert(ticket.id.number(), Pending { ticket: ticket.clone(), came_ms: now })
+}
+
+priv fn way_of(mut a: Answers, id: InteractionId) -> Way {
+    let .Some(p) = a.waiting.get_cloned(id.number()) else { return .Extra }
+    match p.stage {
+        .Open => {
+            set_stage(mut a, id, .Busy)
+            .First
+        },
+        .Busy => .Wait,
+        .Thinking { hidden } => .Fill { hidden },
+        .Noted | .Answered => .Extra,
+    }
+}
+
+priv fn set_stage(mut a: Answers, id: InteractionId, stage: Stage) {
+    let .Some(p) = a.waiting.get_cloned(id.number()) else { return }
+    p.stage = stage
+    a.waiting.insert(id.number(), p)
+}
+
+priv fn finish_answer(mut a: Answers, id: InteractionId) -> Way {
+    let way = way_of(mut a, id)
+    if way != .Wait { let _ = a.waiting.remove(id.number()) }
+    way
+}
+
+priv fn overdue(mut a: Answers, now: u64) -> Vec<Ticket> {
+    let late: Vec<Ticket> = []
+    let gone: Vec<u64> = []
+    a.waiting.for_each { id, p =>
+        if now > p.came_ms + INTERACTION_LIFE_MS { gone.push(id) }
+        else if p.stage is .Open && p.ticket.deed != .Typing && now >= p.came_ms + PATIENCE_OF_DISCORD_MS { late.push(p.ticket.clone()) }
+    }
+    for id in gone { let _ = a.waiting.remove(id) }
+    for t in late { set_stage(mut a, t.id, .Busy) }
+    late
+}

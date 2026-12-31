@@ -1,0 +1,77 @@
+namespace discordb
+
+@derive(Eq, Default)
+pub struct Draft {
+    pub content: str = "",
+    pub embeds: Vec<Embed> = [],
+    pub files: Vec<File> = [],
+    priv rows: Vec<str> = [],
+    priv answers: Option<MessageId> = .None,
+    priv pings: Pings = Pings {},
+    priv flags: u64 = 0,
+    priv stickers: Vec<StickerId> = [],
+}
+
+pub fn text(content: str) -> Draft { Draft { content: content.clone() } }
+
+pub fn Draft.embed(move d: Draft, e: Embed) -> Draft { d.embeds.push(e.clone()); d }
+
+pub fn Draft.buttons(move d: Draft, row: [Button]) -> Draft { d.rows.push(row_json([button_json(b) for b in row])); d }
+
+pub fn Draft.menu(move d: Draft, m: Menu) -> Draft { d.rows.push(row_json([menu_json(m)])); d }
+
+pub fn Draft.file(move d: Draft, f: File) -> Draft { d.files.push(f.clone()); d }
+
+pub fn Draft.sticker(move d: Draft, id: StickerId) -> Draft { d.stickers.push(id); d }
+
+pub fn Draft.answer_to(move d: Draft, id: MessageId) -> Draft { d.answers = .Some(id); d }
+
+@derive(Copy, Eq, Default)
+pub struct Pings {
+    pub roles: bool = false,
+    pub everyone: bool = false,
+    pub author: bool = true,
+}
+
+pub fn Draft.ping(move d: Draft, who: Pings) -> Draft { d.pings = who; d }
+
+pub fn Draft.silent(move d: Draft) -> Draft { d.flags |= SILENT; d }
+
+pub fn Draft.private(move d: Draft) -> Draft { d.flags |= PRIVATE; d }
+
+pub fn Draft.without_previews(move d: Draft) -> Draft { d.flags |= NO_PREVIEWS; d }
+
+priv const NO_PREVIEWS: u64 = 1 << 2
+priv const PRIVATE: u64 = 1 << 6
+priv const SILENT: u64 = 1 << 12
+
+pub trait Sendable {
+    fn draft(x: Self) -> Draft;
+}
+
+impl Sendable for str { fn draft(x: Self) -> Draft { text(x) } }
+impl Sendable for Embed { fn draft(x: Self) -> Draft { Draft { embeds: [x.clone()] } } }
+impl Sendable for Draft { fn draft(x: Self) -> Draft { x.clone() } }
+
+priv fn draft_json(d: Draft, whole: bool = false) -> str {
+    let parts: Vec<str> = []
+    if whole || !d.content.is_empty() { parts.push("\"content\":${std.json.encode(d.content)}") }
+    if whole || !d.embeds.is_empty() { parts.push("\"embeds\":${std.json.encode(d.embeds)}") }
+    if whole || !d.rows.is_empty() { parts.push("\"components\":[${std.text.join(d.rows, ",")}]") }
+    if !d.files.is_empty() {
+        let about: Vec<str> = []
+        for i in 0..d.files.len() {
+            let f = d.files[i]
+            about.push("{\"id\":$i,\"filename\":${std.json.encode(f.name)},\"description\":${std.json.encode(f.description)}}")
+        }
+        parts.push("\"attachments\":[${std.text.join(about, ",")}]")
+    }
+    let kinds: Vec<str> = ["\"users\""]
+    if d.pings.roles { kinds.push("\"roles\"") }
+    if d.pings.everyone { kinds.push("\"everyone\"") }
+    parts.push("\"allowed_mentions\":{\"parse\":[${std.text.join(kinds, ",")}],\"replied_user\":${d.pings.author}}")
+    if d.answers is .Some(id) { parts.push("\"message_reference\":{\"message_id\":\"$id\",\"fail_if_not_exists\":false}") }
+    if !d.stickers.is_empty() { parts.push("\"sticker_ids\":${std.json.encode(d.stickers)}") }
+    if d.flags != 0 { parts.push("\"flags\":${d.flags}") }
+    "{${std.text.join(parts, ",")}}"
+}

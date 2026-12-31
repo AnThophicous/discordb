@@ -1,0 +1,105 @@
+namespace discordb
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ChannelType {
+    Text
+    DirectMessage
+    Voice
+    GroupMessage
+    Category
+    Announcement
+    AnnouncementThread
+    PublicThread
+    PrivateThread
+    Stage
+    Directory
+    Forum
+    Media
+    Unknown(u64)
+}
+
+pub fn ChannelType.number(t: ChannelType) -> u64 {
+    match t {
+        .Text => 0, .DirectMessage => 1, .Voice => 2, .GroupMessage => 3, .Category => 4, .Announcement => 5,
+        .AnnouncementThread => 10, .PublicThread => 11, .PrivateThread => 12, .Stage => 13, .Directory => 14,
+        .Forum => 15, .Media => 16, .Unknown(n) => n,
+    }
+}
+
+pub fn ChannelType.from_number(n: u64) -> ChannelType {
+    match n {
+        0 => .Text, 1 => .DirectMessage, 2 => .Voice, 3 => .GroupMessage, 4 => .Category, 5 => .Announcement,
+        10 => .AnnouncementThread, 11 => .PublicThread, 12 => .PrivateThread, 13 => .Stage, 14 => .Directory,
+        15 => .Forum, 16 => .Media, _ => .Unknown(n),
+    }
+}
+
+pub fn ChannelType.is_thread(t: ChannelType) -> bool {
+    match t { .AnnouncementThread | .PublicThread | .PrivateThread => true, _ => false }
+}
+
+impl std.Json for ChannelType {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { x.number().to_json(mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let n: u64 = std.Json.from_json_at(bytes, mut at, depth)?
+        ChannelType.from_number(n)
+    }
+    fn absent() -> Self fails { std.json.Bad } { .Text }
+}
+
+@derive(Eq, std.Json)
+pub struct Overwrite {
+    pub id: Snowflake,
+    pub r#type: u64 = 0,
+    pub allow: Permissions = Permissions {},
+    pub deny: Permissions = Permissions {},
+}
+
+@derive(Eq, std.Json)
+pub struct ThreadData {
+    pub archived: bool = false,
+    pub auto_archive_duration: u64 = 0,
+    pub archive_timestamp: Option<Time> = .None,
+    pub locked: bool = false,
+    pub invitable: Option<bool> = .None,
+    pub create_timestamp: Option<Time> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct Tag {
+    pub id: Option<TagId> = .None,
+    pub name: str = "",
+    pub moderated: bool = false,
+    pub emoji_id: Option<EmojiId> = .None,
+    pub emoji_name: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct Channel {
+    pub id: ChannelId,
+    pub r#type: ChannelType = .Text,
+    pub guild_id: Option<GuildId> = .None,
+    pub name: Option<str> = .None,
+    pub topic: Option<str> = .None,
+    pub parent_id: Option<ChannelId> = .None,
+    pub position: Option<i64> = .None,
+    pub nsfw: bool = false,
+    pub last_message_id: Option<MessageId> = .None,
+    pub rate_limit_per_user: u64 = 0,
+    pub bitrate: Option<u64> = .None,
+    pub user_limit: Option<u64> = .None,
+    pub permission_overwrites: Vec<Overwrite> = [],
+    pub recipients: Vec<User> = [],
+    pub owner_id: Option<UserId> = .None,
+    pub thread_metadata: Option<ThreadData> = .None,
+    pub message_count: Option<u64> = .None,
+    pub member_count: Option<u64> = .None,
+    pub available_tags: Vec<Tag> = [],
+    pub applied_tags: Vec<TagId> = [],
+    pub permissions: Option<Permissions> = .None,
+    pub app_permissions: Option<Permissions> = .None,
+    pub flags: u64 = 0,
+}
+
+pub fn Channel.mention(c: Channel) -> str { c.id.mention() }

@@ -1,122 +1,70 @@
-namespace discord_bot
+namespace discordb
 
-@derive(Copy, Eq)
-pub enum Status { Online, Idle, Busy, Invisible, Offline }
+@derive(Copy, Eq, Show, std.FromName)
+pub enum Status {
+    Online,
+    Idle,
+    Dnd,
+    Invisible,
+}
 
-@derive(Copy, Eq)
-pub enum Activity { Playing, Listening, Watching, Competing, Custom }
+impl std.Default for Status { fn default() -> Self { .Online } }
 
+@derive(Eq)
+pub enum Activity {
+    Playing(str)
+    Listening(str)
+    Watching(str)
+    Competing(str)
+    Streaming { what: str, url: str }
+    Custom(str)
+}
+
+@derive(Eq, Default)
 pub struct Presence {
-    pub status: Status = .Online
-    pub activity: Activity = .Playing
-    pub text: str = ""
-    pub afk: bool = false
-    pub since_ms: Option<u64> = .None
+    pub status: Status = .Online,
+    pub activity: Option<Activity> = .None,
 }
 
-pub fn Presence.json(p: Presence) -> str fails { Error } {
-    let d = Fields {}
-    d.string("status", match p.status {
-        .Online => "online", .Idle => "idle", .Busy => "dnd",
-        .Invisible => "invisible", .Offline => "offline",
-    })
-    d.flag("afk", p.afk)
-    if p.since_ms is .Some(since) { d.num("since", since) } else { d.raw("since", "null") }
-    if p.text.is_empty() { d.raw("activities", "[]") } else {
-        require_size(p.text, 1, 128, "activity")?
-        let a = Fields {}
-        a.num("type", match p.activity {
-            .Playing => 0, .Listening => 2, .Watching => 3, .Custom => 4, .Competing => 5,
-        })
-        if p.activity == .Custom {
-            a.string("name", "Custom Status")
-            a.string("state", p.text)
-        } else { a.string("name", p.text) }
-        d.list("activities", [a.json()])
+@derive(std.Json)
+priv struct ActivityData {
+    name: str,
+    r#type: u8,
+    @std.Json(omit_empty)
+    url: Option<str> = .None,
+    @std.Json(omit_empty)
+    state: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct PresenceData { since: Option<u64>, activities: Vec<ActivityData>, status: str, afk: bool = false }
+
+priv fn activity_data(a: Activity) -> ActivityData {
+    match a {
+        .Playing(what) => ActivityData { name: what.clone(), r#type: 0 },
+        .Streaming { what, url } => ActivityData { name: what.clone(), r#type: 1, url: .Some(url.clone()) },
+        .Listening(what) => ActivityData { name: what.clone(), r#type: 2 },
+        .Watching(what) => ActivityData { name: what.clone(), r#type: 3 },
+        .Custom(what) => ActivityData { name: "Custom Status", r#type: 4, state: .Some(what.clone()) },
+        .Competing(what) => ActivityData { name: what.clone(), r#type: 5 },
     }
-    d.json()
 }
 
-/// User-initiated Gateway actions. Identify, Resume and Heartbeat belong to the session.
-pub struct Frame {
-    op: u64
-    text: str
+priv fn presence_json(p: Presence) -> str {
+    let status = match p.status { .Online => "online", .Idle => "idle", .Dnd => "dnd", .Invisible => "invisible" }
+    let activities: Vec<ActivityData> = if p.activity is .Some(a) { [activity_data(a)] } else { [] }
+    std.json.encode(PresenceData { since: .None, activities, status })
 }
 
-pub fn Frame.json(frame: Frame) -> str { frame.text.clone() }
-
-pub fn Frame.raw(op: u64, data: str) -> Frame fails { Error } {
-    if op == 0 || op == 1 || op == 2 || (op >= 6 && op <= 11 && op != 8) {
-        fail Error.Invalid("reserved gateway opcode")
+priv fn activity_from(kind: str, text: str, url: str) -> Option<Activity> {
+    let text = text.clone()
+    match kind {
+        "playing" => .Some(.Playing(text)),
+        "listening" => .Some(.Listening(text)),
+        "watching" => .Some(.Watching(text)),
+        "competing" => .Some(.Competing(text)),
+        "streaming" => .Some(.Streaming { what: text, url: url.clone() }),
+        "custom" => .Some(.Custom(text)),
+        _ => .None,
     }
-    let _ = parse_data(data)?
-    Frame { op, text: envelope(op, data)? }
-}
-
-pub fn Presence.update(p: Presence) -> Frame fails { Error } { Frame.raw(3, p.json()?)? }
-
-@derive(Copy)
-pub struct VoiceState {
-    pub muted: bool = false
-    pub deafened: bool = false
-}
-
-pub fn Guild.voice_state(g: Guild, channel_id: str = "", state: VoiceState = VoiceState {}) -> Frame fails { Error } {
-    ensure_id(g.id)?
-    let d = Fields {}
-    d.string("guild_id", g.id)
-    if channel_id.is_empty() { d.raw("channel_id", "null") } else {
-        ensure_id(channel_id)?
-        d.string("channel_id", channel_id)
-    }
-    d.flag("self_mute", state.muted)
-    d.flag("self_deaf", state.deafened)
-    Frame.raw(4, d.json())?
-}
-
-pub struct MembersQuery {
-    pub prefix: str = ""
-    pub limit: u64 = 100
-    pub users: Vec<str> = []
-    pub presences: bool = false
-    pub nonce: str = ""
-}
-
-fn id_list(ids: Vec<str>) -> Vec<str> fails { Error } {
-    let out: Vec<str> = []
-    for id in ids { ensure_id(id)?; out.push(quote(id)) }
-    out
-}
-
-pub fn Guild.request_members(g: Guild, q: MembersQuery) -> Frame fails { Error } {
-    ensure_id(g.id)?
-    if q.nonce.len() > 32 || q.users.len() > 100 { fail Error.Invalid("members query") }
-    let d = Fields {}
-    d.string("guild_id", g.id)
-    if q.users.is_empty() {
-        if q.limit > 100 || (q.limit == 0 && !q.prefix.is_empty()) { fail Error.Invalid("query limit") }
-        d.string("query", q.prefix)
-        d.num("limit", q.limit)
-    } else {
-        if !q.prefix.is_empty() { fail Error.Invalid("users and prefix are mutually exclusive") }
-        d.list("user_ids", id_list(q.users)?)
-    }
-    d.optional("nonce", q.nonce)
-    d.flag("presences", q.presences)
-    Frame.raw(8, d.json())?
-}
-
-pub fn Guild.channel_info(g: Guild) -> Frame fails { Error } {
-    ensure_id(g.id)?
-    let d = Fields {}
-    d.string("guild_id", g.id)
-    d.list("fields", [quote("status"), quote("voice_start_time")])
-    Frame.raw(43, d.json())?
-}
-
-pub fn soundboard(guild_ids: Vec<str>) -> Frame fails { Error } {
-    if guild_ids.is_empty() { fail Error.Invalid("guilds") }
-    let d = Fields {}
-    d.list("guild_ids", id_list(guild_ids)?)
-    Frame.raw(31, d.json())?
 }

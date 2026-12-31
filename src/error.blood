@@ -1,0 +1,91 @@
+namespace discordb
+
+@derive(Eq)
+pub enum Error {
+    NoToken
+    BadToken
+    Settings(str)
+    Invalid(str)
+    Refused {
+        status: u16,
+        code: u64,
+        message: str,
+        request: str,
+    }
+    Limited { wait_ms: u64, request: str }
+    Network(str)
+    Unavailable { status: u16, request: str }
+    Unexpected(str)
+    Gateway { code: u16 }
+    StartsUsedUp { reset_ms: u64 }
+    Commands(str)
+    Because { doing: str, why: str }
+    Sorry(str)
+}
+
+pub fn sorry(text: str) -> Error { .Sorry(text.clone()) }
+
+pub fn because<E: std.Show>(doing: str, why: E) -> Error { .Because { doing: doing.clone(), why: "$why" } }
+
+pub fn Error.code(e: Error) -> str {
+    match e {
+        .NoToken => "D101",
+        .BadToken => "D102",
+        .Settings(_) => "D103",
+        .Invalid(_) => "D201",
+        .Refused { status, .. } => match status { 403 => "D203", 404 => "D204", 400 => "D205", _ => "D202" },
+        .Limited { .. } => "D206",
+        .Network(_) => "D207",
+        .Unavailable { .. } => "D208",
+        .Unexpected(_) => "D209",
+        .Gateway { code } => match code { 4013 | 4014 => "D301", 4010 | 4011 => "D302", _ => "D303" },
+        .StartsUsedUp { .. } => "D304",
+        .Commands(_) => "D401",
+        .Because { .. } => "D402",
+        .Sorry(_) => "",
+    }
+}
+
+pub fn Error.discord_code(e: Error) -> u64 { if e is .Refused { code, .. } { code } else { 0 } }
+
+pub fn Error.is_temporary(e: Error) -> bool { e is .Limited | .Network | .Unavailable | .StartsUsedUp }
+
+priv fn Error.words(e: Error) -> str {
+    match e {
+        .NoToken => "there is no token: put `DISCORD_TOKEN=...` in the file .env, or run `discordb token`",
+        .BadToken => "Discord doesn't accept the token: `discordb token` replaces it",
+        .Settings(why) | .Commands(why) | .Sorry(why) => why.clone(),
+        .Invalid(what) => "nothing was sent: $what",
+        .Refused { status, code, message, request } => {
+            let number = if code == 0 { "" } else { ", code $code" }
+            "Discord refused $request: $message ($status$number)"
+        },
+        .Limited { wait_ms, request } => "Discord wants a pause of $wait_ms ms before $request",
+        .Network(why) => "Discord can't be reached: $why",
+        .Unavailable { status, request } => "Discord is having trouble with $request ($status)",
+        .Unexpected(what) => "Discord answered with something unexpected: $what",
+        .Gateway { code } => "Discord closed the connection for good (${gateway_reason(code)}, code $code)",
+        .StartsUsedUp { reset_ms } => "the bot has used up its new sessions for today: they come back in ${reset_ms / 60_000} minutes",
+        .Because { doing, why } => "$doing: $why",
+    }
+}
+
+priv fn gateway_reason(code: u16) -> str {
+    match code {
+        4004 => "the token isn't valid",
+        4010 => "there is no such shard",
+        4011 => "the bot is in so many servers that it needs shards",
+        4012 => "this version of the gateway is gone",
+        4013 => "an intent doesn't exist",
+        4014 => "an intent isn't switched on for this bot",
+        _ => "no reason given",
+    }
+}
+
+impl std.Show for Error {
+    fn show(x: Self, mut out: str) {
+        let code = x.code()
+        if !code.is_empty() { out.push("[$code] ") }
+        out.push(x.words())
+    }
+}

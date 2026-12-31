@@ -1,0 +1,38 @@
+namespace discordb
+
+test "a plain text pings users and nobody else" {
+    assert draft_json(Sendable.draft("Hi @everyone")) == r#"{"content":"Hi @everyone","allowed_mentions":{"parse":["users"],"replied_user":true}}"#
+}
+
+test "an embed says only what it has" {
+    let json = draft_json(Sendable.draft(embed("Rules").color(0x5865F2).short_field("One", "Be kind")))
+    assert json.starts_with(r#"{"embeds":[{"title":"Rules","color":5793266,"fields":[{"name":"One","value":"Be kind","inline":true}]}]"#)
+}
+
+test "buttons and menus go in rows" {
+    let menu = Menu { custom_id: "m", kind: .Texts([choice("Red"), choice("Blue", "b")]) }
+    let d = text("?").buttons([link("Site", "https://example.com"), Button { custom_id: "x" }.label("Go").style(.Danger)]).menu(menu.hint("Pick"))
+    let rows = json_items(std.json.Value.parse(draft_json(d))?, "components")
+    assert rows.len() == 2
+    let buttons = json_items(rows[0], "components")
+    assert json_number(buttons[0], "style") == 5 && json_text(buttons[0], "url") == "https://example.com"
+    assert json_number(buttons[1], "style") == 4 && json_text(buttons[1], "custom_id") == "x"
+    let menus = json_items(rows[1], "components")
+    assert json_number(menus[0], "type") == 3 && json_text(menus[0], "placeholder") == "Pick"
+}
+
+test "an edit clears what the new message doesn't have" {
+    let json = draft_json(text("New"), true)
+    assert json.starts_with(r#"{"content":"New","embeds":[],"components":[],"#)
+}
+
+test "emojis are read the way people write them" {
+    assert Emoji.from_str("👋") == Emoji { name: .Some("👋") }
+    assert Emoji.from_str("<a:party:12>") == Emoji { id: .Some(EmojiId.new(12)), name: .Some("party"), animated: true }
+    assert "${Emoji.from_str("wave:7")}" == "<:wave:7>"
+    assert emoji_in_path(Emoji.from_str("wave:7")) == "wave%3A7"
+}
+
+test "everyone is pinged only when asked" {
+    assert draft_json(text("Hi @everyone").ping(everyone: true)).contains(r#""parse":["users","everyone"]"#)
+}

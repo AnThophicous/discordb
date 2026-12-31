@@ -1,34 +1,23 @@
-namespace discord_bot
+namespace discordb
 
-// Raw fragments come from the serializers in this package. Never interpolate user text as JSON.
-struct Fields { items: Vec<str> = [] }
-
-fn Fields.raw(mut f: Fields, name: str, json: str) {
-    f.items.push("${quote(name)}:$json")
+priv fn json_text(v: std.json.Value, key: str) -> str {
+    let .Some(found) = v.get_view(key) else { return "" }
+    found.as_str() ?? ""
 }
 
-fn Fields.string(mut f: Fields, name: str, value: str) { f.raw(name, quote(value)) }
-
-fn Fields.optional(mut f: Fields, name: str, value: str) {
-    if !value.is_empty() { f.string(name, value) }
+priv fn json_number(v: std.json.Value, key: str) -> u64 {
+    let .Some(found) = v.get_view(key) else { return 0 }
+    found.as_u64() ?? 0
 }
 
-fn Fields.num(mut f: Fields, name: str, value: u64) { f.raw(name, "$value") }
-fn Fields.flag(mut f: Fields, name: str, value: bool) { f.raw(name, if value { "true" } else { "false" }) }
-fn Fields.list(mut f: Fields, name: str, items: Vec<str>) { f.raw(name, array_json(items)) }
-fn Fields.json(f: Fields) -> str { "{${std.text.join(f.items, ",")}}" }
-fn array_json(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
-
-fn ensure_id(id: str) fails { Error } {
-    if id.is_empty() || id.len() > 20 || id.starts_with("0") { fail Error.Invalid("snowflake") }
-    if (std.num.parse_u64(id) ?? 0) == 0 { fail Error.Invalid("snowflake") }
-    for i in 0..id.len() {
-        if id.byte(i) < '0' || id.byte(i) > '9' { fail Error.Invalid("snowflake") }
-    }
+priv fn json_flag(v: std.json.Value, key: str) -> bool {
+    let .Some(found) = v.get_view(key) else { return false }
+    found.as_bool() ?? false
 }
 
-fn claim(mut ids: Vec<str>, id: str) fails { Error } {
-    require_size(id, 1, 100, "custom_id")?
-    if ids.contains(id) { fail Error.Invalid("duplicate custom_id") }
-    ids.push(id.clone())
+priv fn json_items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let .Some(list) = v.get_view(key) else { return [] }
+    let items: Vec<std.json.Value> = []
+    for i in 0..list.len() { if list.at_view(i) is .Some(item) { items.push(item.to_owned()) } }
+    items
 }

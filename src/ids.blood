@@ -1,0 +1,128 @@
+namespace discordb
+
+priv const EPOCH_MS: u64 = 1_420_070_400_000
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Snowflake { priv raw: u64 }
+
+pub fn Snowflake.new(raw: u64) -> Snowflake { Snowflake { raw } }
+
+pub fn Snowflake.from_str(text: str) -> Snowflake fails { std.Malformed } {
+    if text.is_empty() || !is_digit(text.byte(0)) { fail std.Malformed { at: 0 } }
+    let raw = std.num.parse_u64(text) catch {
+        std.Malformed { at } => fail std.Malformed { at },
+        std.Overflow {} => fail std.Malformed { at: 0 },
+    }
+    Snowflake { raw }
+}
+
+pub fn Snowflake.number(id: Snowflake) -> u64 { id.raw }
+
+pub fn Snowflake.created_at(id: Snowflake) -> std.time.Timestamp {
+    std.time.Timestamp { ns: (((id.raw >> 22) + EPOCH_MS) * 1_000_000).to_i64() }
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+impl std.Show for Snowflake { fn show(x: Self, mut out: str) { out.push_u64(x.raw) } }
+
+impl std.Json for Snowflake {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { "${x.raw}".to_json(mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        if at < bytes.len() && is_digit(bytes[at]) {
+            return Snowflake { raw: std.Json.from_json_at(bytes, mut at, depth)? }
+        }
+        let text: str = std.Json.from_json_at(bytes, mut at, depth)?
+        Snowflake.from_str(text) catch {
+            std.Malformed { .. } => fail std.json.Bad { at: start, field: .None, expected: "an id", found: .Str },
+        }
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "an id", found: .Missing }
+    }
+}
+
+@deriver(
+    discordb.internal.derive_id,
+    outputs: ["default", "impl std.Show for {T}", "impl std.Json for {T}"],
+    uses: [Snowflake, Snowflake.new, Snowflake.from_str, Snowflake.number, Snowflake.created_at, std.Show, std.Json],
+)
+pub trait Id {
+    fn new(raw: u64) -> Self;
+    fn from_str(text: str) -> Self fails { std.Malformed };
+    fn number(id: Self) -> u64;
+    fn created_at(id: Self) -> std.time.Timestamp;
+}
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct ApplicationId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct AttachmentId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct AuditEntryId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct ChannelId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct CommandId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct EmojiId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct EntitlementId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct GuildId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct IntegrationId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct InteractionId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct MessageId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct RoleId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct RuleId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct ScheduledEventId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct SkuId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct SoundId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct StageId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct StickerId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct TagId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct UserId { priv flake: Snowflake }
+
+@derive(Copy, Eq, Ord, Hash, Id)
+pub struct WebhookId { priv flake: Snowflake }
+
+pub fn UserId.mention(id: UserId) -> str { "<@$id>" }
+
+pub fn ChannelId.mention(id: ChannelId) -> str { "<#$id>" }
+
+pub fn RoleId.mention(id: RoleId) -> str { "<@&$id>" }
+
+pub fn CommandId.mention(id: CommandId, name: str) -> str { "</$name:$id>" }

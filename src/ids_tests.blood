@@ -1,0 +1,15 @@
+namespace discordb
+
+@derive(std.Json, Eq, Show)
+struct Pair { user: UserId, channel: Option<ChannelId> }
+
+test "ids read and write the way Discord does" {
+    let p = std.json.decode<Pair>(r#"{"user":"80351110224678912","channel":null}"#)?
+    assert p.user.number() == 80351110224678912
+    assert "${p.user}" == "80351110224678912"
+    assert p.user.mention() == "<@80351110224678912>"
+    assert std.json.encode(p) == r#"{"user":"80351110224678912","channel":null}"#
+    assert UserId.new(5) < UserId.new(6)
+    assert (try UserId.from_str("12x")).is_err()
+    assert UserId.new(175928847299117063).created_at().ns / 1_000_000 == 1_462_015_105_796
+}

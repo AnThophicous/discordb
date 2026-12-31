@@ -1,0 +1,47 @@
+namespace discordb
+
+priv const ID_SHAPE: str = "an id is a struct with one `Snowflake`"
+
+pub fn discordb.internal.derive_id(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { id_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn wrapped(mut b: std.meta.Builder, s: std.meta.Schema, field: str, value: std.meta.Expr) -> std.meta.Expr {
+    let fields: Vec<std.meta.FieldInit> = [std.meta.FieldInit { name: field.clone(), value }]
+    std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields })
+}
+
+priv fn id_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let std.meta.DefShape.Struct { fields, .. } = std.meta.def_info(s, s.target).shape else { fail refuse("", ID_SHAPE) }
+    if fields.len() != 1 { fail refuse("", ID_SHAPE) }
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let field = fields[0].name.clone()
+    let inner = fields[0].ty
+    let make = std.meta.declared_use(s, "discordb.Snowflake.new")?
+    let read = std.meta.declared_use(s, "discordb.Snowflake.from_str")?
+    let number = std.meta.declared_use(s, "discordb.Snowflake.number")?
+    let created = std.meta.declared_use(s, "discordb.Snowflake.created_at")?
+    let show = std.meta.declared_use(s, "std.Show")?
+    let json = std.meta.declared_use(s, "std.Json")?
+    let p0 = std.meta.param(mut b, 0)
+    let p1 = std.meta.param(mut b, 1)
+    let p2 = std.meta.param(mut b, 2)
+    let held = std.meta.field_expr(mut b, p0, field)
+    let made = wrapped(mut b, s, field, quote { $make($p0) })
+    let parsed = wrapped(mut b, s, field, quote { $read($p0)? })
+    let from_at = wrapped(mut b, s, field, quote { $json.from_json_at::<$inner>($p0, mut $p1, $p2)? })
+    let from = wrapped(mut b, s, field, quote { $json.from_json_at::<$inner>($p0, mut $p1, 0)? })
+    let absent = wrapped(mut b, s, field, quote { $json.absent::<$inner>()? })
+    std.meta.items(b, [
+        implement(s.trait_def, own, [
+            ("new", made), ("from_str", parsed), ("number", quote { $number($held) }),
+            ("created_at", quote { $created($held) }),
+        ]),
+        implement(show, own, [("show", quote { $show.show::<$inner>($held, mut $p1) })]),
+        implement(json, own, [
+            ("to_json", quote { $json.to_json::<$inner>($held, mut $p1, mut $p2) }),
+            ("from_json", from), ("from_json_at", from_at), ("absent", absent),
+        ]),
+    ])
+}

@@ -1,0 +1,95 @@
+namespace discordb
+
+pub const VERSION: str = "0.1.0"
+
+priv const API: str = "https://discord.com/api/v10"
+
+@derive(Copy, Eq, Show)
+pub enum Method { Get, Post, Patch, Put, Delete }
+
+@derive(Eq)
+pub struct File {
+    pub name: str,
+    pub data: Vec<u8>,
+    pub description: str = "",
+    pub mime: str = "application/octet-stream",
+}
+
+pub fn File.new(name: str, move data: Vec<u8>) -> File { File { name: name.clone(), data } }
+
+pub fn File.text(name: str, text: str) -> File { File { name: name.clone(), data: std.bytes.of_str(text), mime: "text/plain; charset=utf-8" } }
+
+pub fn File.describe(move f: File, text: str) -> File { f.description = text.clone(); f }
+
+pub fn File.spoiler(move f: File) -> File {
+    if !f.name.starts_with("SPOILER_") { f.name = "SPOILER_${f.name}" }
+    f
+}
+
+@derive(Copy, Eq)
+priv enum Repeat {
+    IfUnseen,
+    Always,
+    Hurry,
+}
+
+@derive(Eq)
+pub struct Request {
+    pub method: Method,
+    pub path: str,
+    pub body: str = "",
+    pub files: Vec<File> = [],
+    pub why: str = "",
+    priv form: Vec<(str, str)> = [],
+    priv repeat: Repeat = .IfUnseen,
+    priv signed: bool = true,
+}
+
+pub fn Request.get(path: str) -> Request { Request { method: .Get, path: path.clone(), repeat: .Always } }
+pub fn Request.post(path: str, body: str = "") -> Request { Request { method: .Post, path: path.clone(), body: body.clone() } }
+pub fn Request.patch(path: str, body: str) -> Request { Request { method: .Patch, path: path.clone(), body: body.clone(), repeat: .Always } }
+pub fn Request.put(path: str, body: str = "") -> Request { Request { method: .Put, path: path.clone(), body: body.clone(), repeat: .Always } }
+pub fn Request.delete(path: str) -> Request { Request { method: .Delete, path: path.clone(), repeat: .Always } }
+
+pub fn Request.because(move r: Request, why: str) -> Request { r.why = why.clone(); r }
+
+pub fn Request.with_file(move r: Request, move f: File) -> Request { r.files.push(move f); r }
+
+pub fn Request.with(move r: Request, name: str, value: str) -> Request {
+    r.path.push(if r.path.contains("?") { "&" } else { "?" })
+    std.url.encode_component(mut r.path, name)
+    r.path.push("=")
+    std.url.encode_component(mut r.path, value)
+    r
+}
+
+priv fn with_form(move r: Request, name: str, value: str) -> Request { r.form.push((name.clone(), value.clone())); r }
+
+pub fn Request.show(r: Request) -> str { "${method_text(r.method)} ${masked(r.path)}" }
+
+priv fn method_text(m: Method) -> str {
+    match m { .Get => "GET", .Post => "POST", .Patch => "PATCH", .Put => "PUT", .Delete => "DELETE" }
+}
+
+priv fn masked(path: str) -> str {
+    let parts = path.split("?")[0].split("/")
+    if parts.len() > 3 && (parts[1] == "webhooks" || parts[1] == "interactions") { parts[3] = "…" }
+    std.text.join(parts, "/")
+}
+
+@derive(Eq)
+pub struct Response {
+    pub status: u16,
+    pub body: Vec<u8> = [],
+}
+
+pub fn Response.read<T: std.Json>(r: Response) -> T fails { Error } {
+    std.json.decode_bytes<T>(r.body.view_of()) catch { bad => fail Error.Unexpected("$bad") }
+}
+
+pub fn Response.json(r: Response) -> std.json.Value fails { Error } {
+    if r.body.is_empty() { return .Null }
+    std.json.Value.parse_bytes(r.body.view_of()) catch { bad => fail Error.Unexpected("$bad") }
+}
+
+pub fn Response.text(r: Response) -> str { std.text.from_utf8_lossy(r.body.view_of()) }

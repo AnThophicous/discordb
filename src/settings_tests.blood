@@ -1,0 +1,86 @@
+namespace discordb
+
+test "a whole discord.toml" {
+    let r = read_settings("""
+        [bot]
+        name = "Guarda"
+        version = "2.1.0"
+        authors = ["Ana", "Rui"]
+
+        [presence]
+        status = "idle"
+        activity = "watching"
+        text = "the door"
+
+        [commands]
+        guild = "80351110224678912"
+
+        [logs]
+        level = "debug"
+        file = "logs/bot.log"
+
+        [limits]
+        workers = 4
+        """)
+    assert r.wrong.is_empty() && r.odd.is_empty()
+    assert r.settings.bot.name == "Guarda"
+    assert r.settings.bot.authors == ["Ana", "Rui"]
+    assert r.settings.presence == Presence { status: .Idle, activity: .Some(.Watching("the door")) }
+    assert r.settings.commands.guild == .Some(GuildId.new(80351110224678912))
+    assert r.settings.logs.level == .Debug
+    assert r.settings.limits.workers == 4
+    assert r.settings.limits.queue == 10_000
+}
+
+test "an empty discord.toml changes nothing" {
+    let r = read_settings("")
+    assert r.wrong.is_empty() && r.odd.is_empty()
+    assert r.settings == Settings {}
+}
+
+test "every problem comes with its line, all at once" {
+    let r = read_settings("""
+        [presence]
+        status = "asleep"
+
+        [limits]
+        workers = 0
+        queue = "many"
+        [commands]
+        guild = "my server"
+        """)
+    assert r.wrong == [
+        "discord.toml:2: `[presence] status` has to be \"online\", \"idle\", \"dnd\" or \"invisible\"",
+        "discord.toml:8: `[commands] guild` has to be the id of a server, such as \"80351110224678912\"",
+        "discord.toml:5: `[limits] workers` has to be a whole number from 1 to 256",
+        "discord.toml:6: `[limits] queue` has to be a whole number from 10 to 1000000",
+    ]
+}
+
+test "a typo gets a suggestion and doesn't stop the bot" {
+    let r = read_settings("""
+        [logs]
+        levle = "info"
+        colour = true
+        [presense]
+        status = "idle"
+        """)
+    assert r.wrong.is_empty()
+    assert r.odd == [
+        "discord.toml:2: `[logs] levle`: did you mean `level`?",
+        "discord.toml:3: `[logs] colour`: nothing reads it",
+        "discord.toml:4: `[presense]`: did you mean `[presence]`?",
+    ]
+}
+
+test "a file that isn't TOML says where it stops" {
+    let r = read_settings("[bot]\nname = \n")
+    assert r.wrong.len() == 1
+    assert r.wrong[0].starts_with("discord.toml:2: ")
+}
+
+test "the presence as Discord wants it" {
+    let p = Presence { status: .Dnd, activity: .Some(.Streaming { what: "chess", url: "https://twitch.tv/x" }) }
+    assert presence_json(p)
+        == r#"{"since":null,"activities":[{"name":"chess","type":1,"url":"https://twitch.tv/x"}],"status":"dnd","afk":false}"#
+}

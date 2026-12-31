@@ -1,9 +1,13 @@
+/// `discordb`: Discord bots in Blood. Commands are structs, everything else is a function, and
+/// `discord.toml` says who the bot is.
 Package {
-    name: "discord_bot"
+    name: "discordb"
     version: "0.1.0"
     src: "src"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "toml", source: .Blood, caps: [] }
+        Dep { name: "config", source: .Blood, caps: [.Env, .Fs] }
     ]
 }

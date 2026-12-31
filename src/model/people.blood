@@ -1,0 +1,69 @@
+namespace discordb
+
+priv const PICTURES: str = "https://cdn.discordapp.com"
+
+@derive(Eq, std.Json)
+pub struct User {
+    pub id: UserId,
+    pub username: str = "",
+    pub global_name: Option<str> = .None,
+    pub avatar: Option<str> = .None,
+    pub banner: Option<str> = .None,
+    pub accent_color: Option<u64> = .None,
+    pub bot: bool = false,
+    pub system: bool = false,
+    pub public_flags: u64 = 0,
+}
+
+pub fn User.name(u: User) -> str { if u.global_name is .Some(name) { name.clone() } else { u.username.clone() } }
+
+pub fn User.mention(u: User) -> str { u.id.mention() }
+
+pub fn User.avatar_url(u: User, size: u64 = 256) -> str {
+    let .Some(hash) = u.avatar else {
+        return "$PICTURES/embed/avatars/${(u.id.number() >> 22) % 6}.png"
+    }
+    "$PICTURES/avatars/${u.id}/$hash.${picture_type(hash)}?size=$size"
+}
+
+priv fn picture_type(hash: str) -> str { if hash.starts_with("a_") { "gif" } else { "png" } }
+
+@derive(Eq, std.Json)
+pub struct Member {
+    pub user: Option<User> = .None,
+    pub nick: Option<str> = .None,
+    pub avatar: Option<str> = .None,
+    pub roles: Vec<RoleId> = [],
+    pub joined_at: Option<Time> = .None,
+    pub premium_since: Option<Time> = .None,
+    pub deaf: bool = false,
+    pub mute: bool = false,
+    pub pending: bool = false,
+    pub communication_disabled_until: Option<Time> = .None,
+    pub permissions: Option<Permissions> = .None,
+    pub flags: u64 = 0,
+}
+
+pub fn Member.name(m: Member) -> str {
+    if m.nick is .Some(nick) { return nick.clone() }
+    if m.user is .Some(u) { u.name() } else { "" }
+}
+
+pub fn Member.has_role(m: Member, role: RoleId) -> bool { m.roles.contains(role) }
+
+@derive(Eq, std.Json)
+pub struct Role {
+    pub id: RoleId,
+    pub name: str = "",
+    pub color: u64 = 0,
+    pub hoist: bool = false,
+    pub icon: Option<str> = .None,
+    pub unicode_emoji: Option<str> = .None,
+    pub position: i64 = 0,
+    pub permissions: Permissions = Permissions {},
+    pub managed: bool = false,
+    pub mentionable: bool = false,
+    pub flags: u64 = 0,
+}
+
+pub fn Role.mention(r: Role) -> str { r.id.mention() }

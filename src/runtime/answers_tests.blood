@@ -1,0 +1,52 @@
+namespace discordb
+
+priv fn ticket(n: u64, deed: Deed) -> Ticket {
+    Ticket { id: InteractionId.new(n), application_id: ApplicationId.new(1), token: "t", deed }
+}
+
+test "the first answer goes one way and the next ones another" {
+    let a = Answers {}
+    let id = InteractionId.new(7)
+    expect_answer(mut a, ticket(7, .Command), 0)
+    assert way_of(mut a, id) == .First
+    assert way_of(mut a, id) == .Wait
+    set_stage(mut a, id, .Answered)
+    assert way_of(mut a, id) == .Extra
+}
+
+test "a first answer that didn't get through can be tried again" {
+    let a = Answers {}
+    let id = InteractionId.new(7)
+    expect_answer(mut a, ticket(7, .Command), 0)
+    assert way_of(mut a, id) == .First
+    set_stage(mut a, id, .Open)
+    assert way_of(mut a, id) == .First
+}
+
+test "whoever waits too long is reported once" {
+    let a = Answers {}
+    expect_answer(mut a, ticket(1, .Command), 1_000)
+    expect_answer(mut a, ticket(2, .Typing), 1_000)
+    expect_answer(mut a, ticket(3, .Press), 2_500)
+    assert overdue(mut a, 2_799).is_empty()
+    let late = overdue(mut a, 2_800)
+    assert late.len() == 1 && late[0].id == InteractionId.new(1)
+    assert overdue(mut a, 2_900).is_empty()
+    set_stage(mut a, InteractionId.new(1), .Thinking { hidden: false })
+    assert way_of(mut a, InteractionId.new(1)) == .Fill { hidden: false }
+}
+
+test "the end of a function says what the person still needs, and then forgets" {
+    let a = Answers {}
+    expect_answer(mut a, ticket(1, .Command), 0)
+    assert finish_answer(mut a, InteractionId.new(1)) == .First
+    assert finish_answer(mut a, InteractionId.new(1)) == .Extra
+    assert a.waiting.len() == 0
+}
+
+test "interactions that nobody finished don't pile up" {
+    let a = Answers {}
+    for n in 1..=50 { expect_answer(mut a, ticket(n, .Typing), 0) }
+    assert overdue(mut a, INTERACTION_LIFE_MS + 1).is_empty()
+    assert a.waiting.len() == 0
+}

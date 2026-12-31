@@ -1,0 +1,105 @@
+namespace discordb
+
+@derive(Eq, Show, std.Json)
+pub struct Warning {
+    pub code: str,
+    pub text: str,
+    pub fix: str,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum ShardState {
+    Waiting
+    Connecting
+    Online
+    Returning
+    Closed
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ShardHealth {
+    pub id: u64,
+    pub state: ShardState = .Waiting,
+    pub latency_ms: u64 = 0,
+    pub breaks: u64 = 0,
+}
+
+@derive(Copy, Eq, Show, Default, std.Json)
+pub struct EventCounts {
+    pub received: u64 = 0,
+    pub wanted: u64 = 0,
+    pub handled: u64 = 0,
+    pub failed: u64 = 0,
+    pub dropped: u64 = 0,
+    pub slowest_ms: u64 = 0,
+}
+
+@derive(Eq, Show, Default, std.Json)
+pub struct Health {
+    pub name: str = "",
+    pub version: str = "",
+    pub started_ms: u64 = 0,
+    pub written_ms: u64 = 0,
+    pub servers: u64 = 0,
+    pub shards: Vec<ShardHealth> = [],
+    pub events: EventCounts = EventCounts {},
+    pub requests: RequestCounts = RequestCounts {},
+    pub warnings: Vec<Warning> = [],
+    pub problems: Vec<str> = [],
+}
+
+pub fn Health.is_online(h: Health) -> bool {
+    !h.shards.is_empty() && !h.shards.any({ s => s.state != .Online })
+}
+
+pub fn Health.latency_ms(h: Health) -> u64 {
+    let most: u64 = 0
+    for s in h.shards { most = std.num.max(most, s.latency_ms) }
+    most
+}
+
+priv enum Note {
+    Shard { id: u64, state: ShardState }
+    Latency { id: u64, ms: u64 }
+    Servers(i64)
+    Received { wanted: bool }
+    Handled { ms: u64, failed: bool }
+    Dropped
+    Warn(Warning)
+    Problem(str)
+}
+
+priv const PROBLEMS_KEPT: u64 = 20
+
+priv fn note_down(mut h: Health, note: Note) {
+    match note {
+        .Shard { id, state } => with_shard(mut h, id) { mut s =>
+            if s.state == .Online && state != .Online && state != .Closed { s.breaks += 1 }
+            s.state = state
+        },
+        .Latency { id, ms } => with_shard(mut h, id) { mut s => s.latency_ms = ms },
+        .Servers(change) => h.servers = std.num.max(h.servers.to_i64() + change, 0).to_u64(),
+        .Received { wanted } => {
+            h.events.received += 1
+            if wanted { h.events.wanted += 1 }
+        },
+        .Handled { ms, failed } => {
+            h.events.handled += 1
+            if failed { h.events.failed += 1 }
+            h.events.slowest_ms = std.num.max(h.events.slowest_ms, ms)
+        },
+        .Dropped => h.events.dropped += 1,
+        .Warn(w) => if !h.warnings.any({ known => known.code == w.code && known.text == w.text }) { h.warnings.push(w.clone()) },
+        .Problem(text) => {
+            if h.problems.len() == PROBLEMS_KEPT { let _ = h.problems.remove(0) catch { NotFound {} => return } }
+            h.problems.push(text.clone())
+        },
+    }
+}
+
+priv fn with_shard(mut h: Health, id: u64, change: (mut ShardHealth) -> ()) {
+    for s in mut h.shards { if s.id == id { change(mut s); return } }
+    let fresh = ShardHealth { id }
+    change(mut fresh)
+    h.shards.push(fresh)
+}

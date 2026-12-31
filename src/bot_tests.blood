@@ -1,0 +1,47 @@
+namespace discordb
+
+priv layer Offline = {
+    std.sys.Clock.Test, std.sys.Random.Fixed, std.sys.MemFs, std.sys.Stdio.Null, std.tasks.Tasks.Deterministic, Bot.Live,
+}
+
+test "without a token nothing goes out" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        assert (try Bot.send(Request.get("/users/@me"))) is .Err(.NoToken)
+        assert http.ClientStubCtrl.requests().is_empty()
+    }
+}
+
+test "the bot signs its requests and counts them" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        http.ClientStubCtrl.on_get("/api/v10/users/@me", 200, "{}")
+        Bot.open(Opening { token: "secret" })
+        let _ = Bot.send(Request.get("/users/@me"))?
+        assert http.ClientStubCtrl.requests()[0].headers.get("Authorization") == .Some("Bot secret")
+        assert health().requests.sent == 1
+    }
+}
+
+test "the log goes to the file from the level that was asked for" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { settings: Settings { logs: LogSettings { file: "bot.log", level: .Info } } })
+        debug("quiet")
+        log("one")
+        Bot.write_log(.Error, "two\nthree")
+        let text = std.sys.Fs.read_text("bot.log")?
+        assert text.lines().len() == 2
+        assert text.contains("info  one\n") && text.contains("error two | three\n")
+        assert health().problems == ["two | three"]
+    }
+}
+
+test "messages for the gateway wait for their shard" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.note(.Shard { id: 0, state: .Online })
+        Bot.note(.Shard { id: 1, state: .Online })
+        appear(Presence { status: .Idle })
+        Bot.post(.Some(1), "only for one")
+        assert Bot.collect(0) == [r#"{"op":3,"d":{"since":null,"activities":[],"status":"idle","afk":false}}"#]
+        assert Bot.collect(1).len() == 2
+        assert Bot.collect(1).is_empty()
+    }
+}

@@ -1,0 +1,32 @@
+namespace discordb
+
+test "a shard that breaks and comes back" {
+    let h = Health {}
+    assert !h.is_online()
+    for state in [ShardState.Connecting, ShardState.Online, ShardState.Returning, ShardState.Online] {
+        note_down(mut h, .Shard { id: 0, state })
+    }
+    note_down(mut h, .Latency { id: 0, ms: 41 })
+    assert h.shards == [ShardHealth { id: 0, state: .Online, latency_ms: 41, breaks: 1 }]
+    assert h.is_online() && h.latency_ms() == 41
+    note_down(mut h, .Shard { id: 0, state: .Closed })
+    assert h.shards[0].breaks == 1
+}
+
+test "the same warning shows once, and old problems make room" {
+    let h = Health {}
+    let w = Warning { code: "W101", text: "off", fix: "on" }
+    note_down(mut h, .Warn(w.clone()))
+    note_down(mut h, .Warn(w))
+    assert h.warnings.len() == 1
+    for i in 0..25 { note_down(mut h, .Problem("$i")) }
+    assert h.problems.len() == 20 && h.problems[0] == "5" && h.problems[19] == "24"
+}
+
+test "health survives the trip through its file" {
+    let h = Health { name: "Guarda", servers: 3 }
+    note_down(mut h, .Handled { ms: 12, failed: true })
+    note_down(mut h, .Servers(-9))
+    assert h.servers == 0 && h.events.slowest_ms == 12
+    assert std.json.decode<Health>(std.json.encode(h))? == h
+}

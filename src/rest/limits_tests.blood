@@ -1,0 +1,79 @@
+namespace discordb
+
+test "a lane has no ids and keeps the owner" {
+    assert lane_of(Request.post("/channels/12/messages")) == Lane { kind: "POST/channels/{owner}/messages", owner: "12" }
+    assert lane_of(Request.delete("/channels/12/messages/34")) == Lane { kind: "DELETE/channels/{owner}/messages/{id}", owner: "12" }
+    assert lane_of(Request.put("/channels/1/messages/2/reactions/%F0%9F%91%8D/@me")).kind
+        == "PUT/channels/{owner}/messages/{id}/reactions/{name}/@me"
+    assert lane_of(Request.get("/guilds/9/members?limit=5")) == Lane { kind: "GET/guilds/{owner}/members", owner: "9" }
+}
+
+test "each webhook token has limits of its own" {
+    let a = lane_of(Request.post("/webhooks/1/abc"))
+    let b = lane_of(Request.post("/webhooks/1/xyz"))
+    assert a.kind == b.kind
+    assert a.owner != b.owner
+}
+
+test "answers to interactions never wait" {
+    let t = Traffic {}
+    let lane = lane_of(Request.post("/interactions/1/token/callback"))
+    t.pause_until = 10_000
+    for _ in 0..200 { assert take_turn(mut t, lane, false, 1) == 0 }
+}
+
+test "the first request of a kind goes alone, and the others follow its answer" {
+    let t = Traffic {}
+    let lane = lane_of(Request.post("/channels/1/messages"))
+    assert take_turn(mut t, lane, true, 0) == 0
+    assert take_turn(mut t, lane, true, 0) > 0
+    learn(mut t, lane, Said { bucket: "abc", limit: 5, left: .Some(4), reset_after_ms: 5000 }, 100)
+    for _ in 0..4 { assert take_turn(mut t, lane, true, 100) == 0 }
+    assert take_turn(mut t, lane, true, 100) == 5000
+    assert take_turn(mut t, lane, true, 5100) == 0
+}
+
+test "another channel has room of its own" {
+    let t = Traffic {}
+    let one = lane_of(Request.post("/channels/1/messages"))
+    let two = lane_of(Request.post("/channels/2/messages"))
+    assert take_turn(mut t, one, true, 0) == 0
+    learn(mut t, one, Said { bucket: "abc", limit: 5, left: .Some(0), reset_after_ms: 5000 }, 0)
+    assert take_turn(mut t, one, true, 0) == 5000
+    for _ in 0..5 { assert take_turn(mut t, two, true, 0) == 0 }
+    assert take_turn(mut t, two, true, 0) > 0
+}
+
+test "at most fifty a second" {
+    let t = Traffic {}
+    let lane = lane_of(Request.get("/users/@me"))
+    assert take_turn(mut t, lane, true, 1000) == 0
+    learn(mut t, lane, Said {}, 1000)
+    for _ in 1..50 { assert take_turn(mut t, lane, true, 1000) == 0 }
+    assert take_turn(mut t, lane, true, 1400) == 600
+    assert take_turn(mut t, lane, true, 2000) == 0
+}
+
+test "a request without an answer lets the next one try" {
+    let t = Traffic {}
+    let lane = lane_of(Request.get("/users/@me"))
+    assert take_turn(mut t, lane, true, 0) == 0
+    assert take_turn(mut t, lane, true, 0) > 0
+    give_back(mut t, lane)
+    assert take_turn(mut t, lane, true, 0) == 0
+}
+
+test "too many for everyone stops everything but answers to people" {
+    let t = Traffic {}
+    let lane = lane_of(Request.get("/users/@me"))
+    hold(mut t, lane, 700, true, 100)
+    assert take_turn(mut t, lane, true, 100) == 700
+    assert take_turn(mut t, lane, true, 900) == 0
+}
+
+test "stops before Discord blocks the address" {
+    let t = Traffic {}
+    for _ in 1..9000 { assert !count_refused(mut t, 0) }
+    assert count_refused(mut t, 0)
+    assert refused_lately(t, 11 * 60_000) == 0
+}

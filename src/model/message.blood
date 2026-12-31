@@ -1,0 +1,165 @@
+namespace discordb
+
+@derive(Eq, Default, std.Json)
+pub struct Emoji {
+    @std.Json(omit_empty)
+    pub id: Option<EmojiId> = .None,
+    pub name: Option<str> = .None,
+    pub animated: bool = false,
+}
+
+pub fn Emoji.from_str(text: str) -> Emoji {
+    let inner = if text.starts_with("<") && text.ends_with(">") { text[1..text.len() - 1].clone() } else { text.clone() }
+    let parts = inner.split(":")
+    let animated = parts.len() == 3 && parts[0] == "a"
+    if parts.len() >= 2 {
+        let id = EmojiId.from_str(parts[parts.len() - 1]) catch { std.Malformed { .. } => return Emoji { name: .Some(text.clone()) } }
+        return Emoji { id: .Some(id), name: .Some(parts[parts.len() - 2].clone()), animated }
+    }
+    Emoji { name: .Some(text.clone()) }
+}
+
+impl std.Show for Emoji {
+    fn show(x: Self, mut out: str) {
+        let name = x.name ?? "_"
+        if x.id is .Some(id) { out.push(if x.animated { "<a:$name:$id>" } else { "<:$name:$id>" }) } else { out.push(name) }
+    }
+}
+
+priv fn emoji_in_path(e: Emoji) -> str {
+    let out = ""
+    std.url.encode_component(mut out, if e.id is .Some(id) { "${e.name ?? "_"}:$id" } else { "${e.name ?? ""}" })
+    out
+}
+
+@derive(Eq, std.Json)
+pub struct Attachment {
+    pub id: AttachmentId,
+    pub filename: str = "",
+    pub description: Option<str> = .None,
+    pub content_type: Option<str> = .None,
+    pub size: u64 = 0,
+    pub url: str = "",
+    pub proxy_url: str = "",
+    pub height: Option<u64> = .None,
+    pub width: Option<u64> = .None,
+    pub ephemeral: bool = false,
+    pub duration_secs: Option<f64> = .None,
+}
+
+@derive(Eq, Default, std.Json)
+pub struct EmbedFooter { pub text: str = "", @std.Json(omit_empty) pub icon_url: str = "" }
+
+@derive(Eq, Default, std.Json)
+pub struct EmbedAuthor {
+    pub name: str = "",
+    @std.Json(omit_empty)
+    pub url: str = "",
+    @std.Json(omit_empty)
+    pub icon_url: str = "",
+}
+
+@derive(Eq, Default, std.Json)
+pub struct EmbedImage { pub url: str = "" }
+
+@derive(Eq, Default, std.Json)
+pub struct EmbedField { pub name: str = "", pub value: str = "", pub inline: bool = false }
+
+@derive(Eq, Default, std.Json)
+pub struct Embed {
+    @std.Json(omit_empty)
+    pub title: str = "",
+    @std.Json(omit_empty)
+    pub description: str = "",
+    @std.Json(omit_empty)
+    pub url: str = "",
+    @std.Json(omit_empty)
+    pub timestamp: Option<Time> = .None,
+    @std.Json(omit_empty)
+    pub color: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub footer: Option<EmbedFooter> = .None,
+    @std.Json(omit_empty)
+    pub image: Option<EmbedImage> = .None,
+    @std.Json(omit_empty)
+    pub thumbnail: Option<EmbedImage> = .None,
+    @std.Json(omit_empty)
+    pub author: Option<EmbedAuthor> = .None,
+    @std.Json(omit_empty)
+    pub fields: Vec<EmbedField> = [],
+}
+
+pub fn embed(title: str) -> Embed { Embed { title: title.clone() } }
+
+pub fn Embed.description(move e: Embed, text: str) -> Embed { e.description = text.clone(); e }
+
+pub fn Embed.url(move e: Embed, url: str) -> Embed { e.url = url.clone(); e }
+
+pub fn Embed.color(move e: Embed, rgb: u64) -> Embed { e.color = .Some(rgb); e }
+
+pub fn Embed.field(move e: Embed, name: str, value: str) -> Embed {
+    e.fields.push(EmbedField { name: name.clone(), value: value.clone() })
+    e
+}
+
+pub fn Embed.short_field(move e: Embed, name: str, value: str) -> Embed {
+    e.fields.push(EmbedField { name: name.clone(), value: value.clone(), inline: true })
+    e
+}
+
+pub fn Embed.footer(move e: Embed, text: str, icon_url: str = "") -> Embed {
+    e.footer = .Some(EmbedFooter { text: text.clone(), icon_url: icon_url.clone() })
+    e
+}
+
+pub fn Embed.author(move e: Embed, name: str, url: str = "", icon_url: str = "") -> Embed {
+    e.author = .Some(EmbedAuthor { name: name.clone(), url: url.clone(), icon_url: icon_url.clone() })
+    e
+}
+
+pub fn Embed.image(move e: Embed, url: str) -> Embed { e.image = .Some(EmbedImage { url: url.clone() }); e }
+
+pub fn Embed.thumbnail(move e: Embed, url: str) -> Embed { e.thumbnail = .Some(EmbedImage { url: url.clone() }); e }
+
+pub fn Embed.timestamp(move e: Embed, at: Time) -> Embed { e.timestamp = .Some(at); e }
+
+@derive(Eq, std.Json)
+pub struct Reaction { pub count: u64 = 0, pub me: bool = false, pub emoji: Emoji = Emoji {} }
+
+@derive(Eq, std.Json)
+pub struct MessageReference {
+    pub r#type: u64 = 0,
+    pub message_id: Option<MessageId> = .None,
+    pub channel_id: Option<ChannelId> = .None,
+    pub guild_id: Option<GuildId> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct Message {
+    pub id: MessageId,
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId> = .None,
+    pub author: User,
+    pub member: Option<Member> = .None,
+    pub content: str = "",
+    pub timestamp: Option<Time> = .None,
+    pub edited_timestamp: Option<Time> = .None,
+    pub tts: bool = false,
+    pub mention_everyone: bool = false,
+    pub mentions: Vec<User> = [],
+    pub mention_roles: Vec<RoleId> = [],
+    pub attachments: Vec<Attachment> = [],
+    pub embeds: Vec<Embed> = [],
+    pub reactions: Vec<Reaction> = [],
+    pub pinned: bool = false,
+    pub webhook_id: Option<WebhookId> = .None,
+    pub r#type: u64 = 0,
+    pub application_id: Option<ApplicationId> = .None,
+    pub message_reference: Option<MessageReference> = .None,
+    pub flags: u64 = 0,
+}
+
+pub fn Message.url(m: Message) -> str {
+    let place = if m.guild_id is .Some(g) { "$g" } else { "@me" }
+    "https://discord.com/channels/$place/${m.channel_id}/${m.id}"
+}

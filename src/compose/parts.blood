@@ -1,0 +1,122 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, std.FromName)
+pub enum Style {
+    Primary
+    Secondary
+    Success
+    Danger
+}
+
+@derive(Eq)
+pub struct Button {
+    priv label: str = "",
+    priv emoji: Option<Emoji> = .None,
+    priv style: Style = .Secondary,
+    priv custom_id: str = "",
+    priv url: str = "",
+    priv disabled: bool = false,
+}
+
+pub fn link(label: str, url: str) -> Button { Button { label: label.clone(), url: url.clone() } }
+
+pub fn Button.label(move b: Button, text: str) -> Button { b.label = text.clone(); b }
+
+pub fn Button.emoji(move b: Button, emoji: str) -> Button { b.emoji = .Some(Emoji.from_str(emoji)); b }
+
+pub fn Button.style(move b: Button, style: Style) -> Button { b.style = style; b }
+
+pub fn Button.disabled(move b: Button, off: bool = true) -> Button { b.disabled = off; b }
+
+@derive(Eq)
+priv enum MenuKind { Texts(Vec<Choice>), Users, Roles, People, Channels(Vec<ChannelType>) }
+
+@derive(Eq)
+pub struct Menu {
+    priv custom_id: str = "",
+    priv kind: MenuKind = .Users,
+    priv hint: str = "",
+    priv least: u64 = 1,
+    priv most: u64 = 1,
+    priv disabled: bool = false,
+}
+
+pub fn Menu.hint(move m: Menu, text: str) -> Menu { m.hint = text.clone(); m }
+
+pub fn Menu.pick(move m: Menu, least: u64, most: u64) -> Menu { m.least = least; m.most = most; m }
+
+pub fn Menu.disabled(move m: Menu, off: bool = true) -> Menu { m.disabled = off; m }
+
+@derive(Eq, std.Json)
+pub struct Choice {
+    pub label: str,
+    pub value: str,
+    @std.Json(omit_empty)
+    pub description: str = "",
+    @std.Json(omit_empty)
+    pub emoji: Option<Emoji> = .None,
+    pub r#default: bool = false,
+}
+
+pub fn choice(label: str, value: str = "") -> Choice {
+    Choice { label: label.clone(), value: if value.is_empty() { label.clone() } else { value.clone() } }
+}
+
+pub fn Choice.describe(move c: Choice, text: str) -> Choice { c.description = text.clone(); c }
+pub fn Choice.emoji(move c: Choice, emoji: str) -> Choice { c.emoji = .Some(Emoji.from_str(emoji)); c }
+pub fn Choice.picked(move c: Choice) -> Choice { c.r#default = true; c }
+
+@derive(std.Json)
+priv struct WireButton {
+    r#type: u64 = 2,
+    style: u64,
+    @std.Json(omit_empty)
+    label: str = "",
+    @std.Json(omit_empty)
+    emoji: Option<Emoji> = .None,
+    @std.Json(omit_empty)
+    custom_id: str = "",
+    @std.Json(omit_empty)
+    url: str = "",
+    disabled: bool = false,
+}
+
+@derive(std.Json)
+priv struct WireMenu {
+    r#type: u64,
+    custom_id: str,
+    @std.Json(omit_empty)
+    options: Vec<Choice> = [],
+    @std.Json(omit_empty)
+    channel_types: Vec<ChannelType> = [],
+    @std.Json(omit_empty)
+    placeholder: str = "",
+    min_values: u64,
+    max_values: u64,
+    disabled: bool = false,
+}
+
+priv fn button_json(b: Button) -> str {
+    let style: u64 = if !b.url.is_empty() { 5 } else { match b.style { .Primary => 1, .Secondary => 2, .Success => 3, .Danger => 4 } }
+    std.json.encode(WireButton {
+        style, label: b.label.clone(), emoji: b.emoji.clone(), custom_id: b.custom_id.clone(), url: b.url.clone(),
+        disabled: b.disabled,
+    })
+}
+
+priv fn menu_json(m: Menu) -> str {
+    let wire = WireMenu {
+        r#type: 5, custom_id: m.custom_id.clone(), placeholder: m.hint.clone(), min_values: m.least, max_values: m.most,
+        disabled: m.disabled,
+    }
+    match m.kind {
+        .Texts(list) => { wire.r#type = 3; wire.options = list.clone() },
+        .Users => wire.r#type = 5,
+        .Roles => wire.r#type = 6,
+        .People => wire.r#type = 7,
+        .Channels(types) => { wire.r#type = 8; wire.channel_types = types.clone() },
+    }
+    std.json.encode(wire)
+}
+
+priv fn row_json(parts: Vec<str>) -> str { "{\"type\":1,\"components\":[${std.text.join(parts, ",")}]}" }

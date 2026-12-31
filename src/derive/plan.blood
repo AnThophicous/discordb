@@ -1,0 +1,39 @@
+namespace discordb
+
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn implement(trait_def: std.meta.Def, own: std.meta.Ty, fns: Vec<(str, std.meta.Expr)>) -> std.meta.Item {
+    std.meta.Item.Impl {
+        trait_def, self_type: own,
+        fns: [std.meta.ImplFn { name: f.0.clone(), overflow: .Default, body: f.1 } for f in fns],
+    }
+}
+
+priv fn snake(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 'A' && c <= 'Z' && i > 0 { out.push("_") }
+        out.push(std.text.ascii_lower_str(name[i..i + 1].clone()))
+    }
+    out
+}
+
+priv fn first_paragraph(doc: str) -> str {
+    let words: Vec<str> = []
+    for line in doc.trim().lines() {
+        if line.trim().is_empty() { break }
+        words.push(line.trim())
+    }
+    std.text.join(words, " ")
+}
+
+priv fn characters(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) & 0xC0 != 0x80 { n += 1 }
+    }
+    n
+}

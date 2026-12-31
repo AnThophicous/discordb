@@ -1,0 +1,38 @@
+namespace discordb
+
+priv fn header_safe(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 32 || c == 127 || c == '"' || c == '\\' { out.push("_") }
+        else if c & 0xC0 != 0x80 {
+            let end = i + 1
+            while end < text.len() && text.byte(end) & 0xC0 == 0x80 { end += 1 }
+            out.push(text[i..end])
+        }
+    }
+    out
+}
+
+priv fn multipart(r: Request, boundary: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if !r.body.is_empty() {
+        out.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n")
+        out.push_str(r.body)
+        out.push_str("\r\n")
+    }
+    for pair in r.form {
+        out.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"${header_safe(pair.0)}\"\r\n\r\n")
+        out.push_str(pair.1)
+        out.push_str("\r\n")
+    }
+    for i in 0..r.files.len() {
+        let field = if r.form.is_empty() { "files[$i]" } else { "file" }
+        out.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"${header_safe(r.files[i].name)}\"\r\n")
+        out.push_str("Content-Type: ${header_safe(r.files[i].mime)}\r\n\r\n")
+        out.push_bytes(r.files[i].data.view_of())
+        out.push_str("\r\n")
+    }
+    out.push_str("--$boundary--\r\n")
+    out.into_vec()
+}

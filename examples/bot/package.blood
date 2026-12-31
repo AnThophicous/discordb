@@ -1,9 +1,0 @@
-Package {
-    name: "demo"
-    entry: "demo.main"
-    deps: [
-        Dep { name: "discord_bot", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
-    ]
-}

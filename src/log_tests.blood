@@ -1,0 +1,37 @@
+namespace discordb
+
+fn letters(n: u64) -> str fails { std.Malformed } {
+    let bytes: Vec<u8> = Vec.filled(n, 120)
+    bytes.to_str()?
+}
+
+test "text from outside stays on its line" {
+    let at = std.time.utc(std.time.Timestamp { ns: 1_767_225_600_000_000_000 })
+    assert log_line(at, .Warn, "a\r\nb") == "2026-01-01 00:00:00 warn  a | b\n"
+}
+
+test "a full log file makes room and keeps as many as asked" {
+    provide { std.sys.MemFs } {
+        let s = LogSettings { file: "logs/bot.log", max_mb: 1, keep: 2 }
+        let line = letters(400_000)?
+        let f = LogFile {}
+        for _ in 0..9 { keep_line(mut f, s, line) }
+        assert f.broken == ""
+        assert std.sys.Fs.read("logs/bot.log")?.len() == 400_000
+        assert std.sys.Fs.read("logs/bot.log.1")?.len() == 800_000
+        assert std.sys.Fs.read("logs/bot.log.2")?.len() == 800_000
+        assert !std.sys.Fs.exists("logs/bot.log.3")?
+    }
+}
+
+test "the size of a file that was there before counts" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("bot.log", std.bytes.of_str(letters(1_048_000)?))?
+        let f = LogFile {}
+        let s = LogSettings { file: "bot.log", max_mb: 1 }
+        keep_line(mut f, s, "short\n")
+        assert f.bytes == .Some(1_048_006)
+        keep_line(mut f, s, letters(1000)?)
+        assert std.sys.Fs.read("bot.log")?.len() == 1000
+    }
+}
