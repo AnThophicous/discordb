@@ -1,0 +1,181 @@
+namespace discordb
+
+@derive(Event)
+@discordb.Event(name: "GUILD_CREATE")
+pub struct GuildAvailable {
+    @discordb.Event(whole: true)
+    pub guild: Guild,
+    pub joined_at: Option<Time>,
+    pub large: bool = false,
+    pub unavailable: bool = false,
+    pub member_count: u64 = 0,
+    pub voice_states: Vec<VoiceState> = [],
+    pub members: Vec<Member> = [],
+    pub channels: Vec<Channel> = [],
+    pub threads: Vec<Channel> = [],
+    pub presences: Vec<UserPresence> = [],
+    pub stage_instances: Vec<StageRoom> = [],
+    pub guild_scheduled_events: Vec<ScheduledEvent> = [],
+    pub soundboard_sounds: Vec<Sound> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_UPDATE")
+pub struct GuildUpdated {
+    @discordb.Event(whole: true)
+    pub guild: Guild,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_DELETE")
+pub struct GuildGone {
+    pub id: GuildId,
+    pub unavailable: bool = false,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_AUDIT_LOG_ENTRY_CREATE")
+pub struct AuditLogged {
+    @discordb.Event(whole: true)
+    pub entry: AuditEntry,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_EMOJIS_UPDATE")
+pub struct EmojisChanged {
+    pub guild_id: GuildId,
+    pub emojis: Vec<CustomEmoji> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_STICKERS_UPDATE")
+pub struct StickersChanged {
+    pub guild_id: GuildId,
+    pub stickers: Vec<Sticker> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_INTEGRATIONS_UPDATE")
+pub struct IntegrationsChanged {
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "INTEGRATION_CREATE")
+pub struct IntegrationCreated {
+    @discordb.Event(whole: true)
+    pub integration: Integration,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "INTEGRATION_UPDATE")
+pub struct IntegrationUpdated {
+    @discordb.Event(whole: true)
+    pub integration: Integration,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "INTEGRATION_DELETE")
+pub struct IntegrationDeleted {
+    pub id: IntegrationId,
+    pub guild_id: GuildId,
+    pub application_id: Option<ApplicationId>,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_ROLE_CREATE")
+pub struct RoleCreated {
+    pub guild_id: GuildId,
+    pub role: Role,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_ROLE_UPDATE")
+pub struct RoleUpdated {
+    pub guild_id: GuildId,
+    pub role: Role,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_ROLE_DELETE")
+pub struct RoleDeleted {
+    pub guild_id: GuildId,
+    pub role_id: RoleId,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SOUNDBOARD_SOUND_CREATE")
+pub struct SoundCreated {
+    @discordb.Event(whole: true)
+    pub sound: Sound,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SOUNDBOARD_SOUND_UPDATE")
+pub struct SoundUpdated {
+    @discordb.Event(whole: true)
+    pub sound: Sound,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SOUNDBOARD_SOUND_DELETE")
+pub struct SoundDeleted {
+    pub sound_id: SoundId,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SOUNDBOARD_SOUNDS_UPDATE")
+pub struct SoundsChanged {
+    pub guild_id: GuildId,
+    pub soundboard_sounds: Vec<Sound> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "SOUNDBOARD_SOUNDS")
+pub struct SoundsListed {
+    pub guild_id: GuildId,
+    pub soundboard_sounds: Vec<Sound> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SCHEDULED_EVENT_CREATE")
+pub struct ScheduledEventCreated {
+    @discordb.Event(whole: true)
+    pub event: ScheduledEvent,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SCHEDULED_EVENT_UPDATE")
+pub struct ScheduledEventUpdated {
+    @discordb.Event(whole: true)
+    pub event: ScheduledEvent,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SCHEDULED_EVENT_DELETE")
+pub struct ScheduledEventDeleted {
+    @discordb.Event(whole: true)
+    pub event: ScheduledEvent,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SCHEDULED_EVENT_USER_ADD")
+pub struct ScheduledEventUserAdded {
+    pub guild_scheduled_event_id: ScheduledEventId,
+    pub user_id: UserId,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "GUILD_SCHEDULED_EVENT_USER_REMOVE")
+pub struct ScheduledEventUserRemoved {
+    pub guild_scheduled_event_id: ScheduledEventId,
+    pub user_id: UserId,
+    pub guild_id: GuildId,
+}
+
+pub fn GuildGone.is_outage(e: GuildGone) -> bool { e.unavailable }

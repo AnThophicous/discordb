@@ -1,0 +1,38 @@
+namespace discordb
+
+@derive(Event)
+@discordb.Event(name: "AUTO_MODERATION_RULE_CREATE")
+pub struct RuleCreated {
+    @discordb.Event(whole: true)
+    pub rule: Rule,
+}
+
+@derive(Event)
+@discordb.Event(name: "AUTO_MODERATION_RULE_UPDATE")
+pub struct RuleUpdated {
+    @discordb.Event(whole: true)
+    pub rule: Rule,
+}
+
+@derive(Event)
+@discordb.Event(name: "AUTO_MODERATION_RULE_DELETE")
+pub struct RuleDeleted {
+    @discordb.Event(whole: true)
+    pub rule: Rule,
+}
+
+@derive(Event)
+@discordb.Event(name: "AUTO_MODERATION_ACTION_EXECUTION")
+pub struct RuleTriggered {
+    pub guild_id: GuildId,
+    pub action: RuleAction,
+    pub rule_id: RuleId,
+    pub rule_trigger_type: RuleTrigger,
+    pub user_id: UserId,
+    pub channel_id: Option<ChannelId>,
+    pub message_id: Option<MessageId>,
+    pub alert_system_message_id: Option<MessageId>,
+    pub content: str = "",
+    pub matched_keyword: Option<str>,
+    pub matched_content: Option<str>,
+}

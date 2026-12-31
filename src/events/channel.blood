@@ -1,0 +1,126 @@
+namespace discordb
+
+@derive(Event)
+@discordb.Event(name: "CHANNEL_CREATE")
+pub struct ChannelCreated {
+    @discordb.Event(whole: true)
+    pub channel: Channel,
+}
+
+@derive(Event)
+@discordb.Event(name: "CHANNEL_UPDATE")
+pub struct ChannelUpdated {
+    @discordb.Event(whole: true)
+    pub channel: Channel,
+}
+
+@derive(Event)
+@discordb.Event(name: "CHANNEL_DELETE")
+pub struct ChannelDeleted {
+    @discordb.Event(whole: true)
+    pub channel: Channel,
+}
+
+@derive(Event)
+@discordb.Event(name: "CHANNEL_PINS_UPDATE")
+pub struct PinsChanged {
+    pub guild_id: Option<GuildId>,
+    pub channel_id: ChannelId,
+    pub last_pin_timestamp: Option<Time>,
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_CREATE")
+pub struct ThreadCreated {
+    @discordb.Event(whole: true)
+    pub thread: Channel,
+    pub newly_created: bool = false,
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_UPDATE")
+pub struct ThreadUpdated {
+    @discordb.Event(whole: true)
+    pub thread: Channel,
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_DELETE")
+pub struct ThreadDeleted {
+    pub id: ChannelId,
+    pub guild_id: Option<GuildId>,
+    pub parent_id: Option<ChannelId>,
+    pub r#type: ChannelType = .PublicThread,
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_LIST_SYNC")
+pub struct ThreadsSynced {
+    pub guild_id: GuildId,
+    pub channel_ids: Vec<ChannelId> = [],
+    pub threads: Vec<Channel> = [],
+    pub members: Vec<ThreadMember> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_MEMBER_UPDATE")
+pub struct OwnThreadMemberUpdated {
+    @discordb.Event(whole: true)
+    pub member: ThreadMember,
+    pub guild_id: GuildId,
+}
+
+@derive(Event)
+@discordb.Event(name: "THREAD_MEMBERS_UPDATE")
+pub struct ThreadMembersChanged {
+    pub id: ChannelId,
+    pub guild_id: GuildId,
+    pub member_count: u64 = 0,
+    pub added_members: Vec<ThreadMember> = [],
+    pub removed_member_ids: Vec<UserId> = [],
+}
+
+@derive(Event)
+@discordb.Event(name: "WEBHOOKS_UPDATE")
+pub struct WebhooksChanged {
+    pub guild_id: GuildId,
+    pub channel_id: ChannelId,
+}
+
+@derive(Event)
+@discordb.Event(name: "INVITE_CREATE")
+pub struct InviteCreated {
+    @discordb.Event(whole: true)
+    pub invite: Invite,
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId>,
+}
+
+@derive(Event)
+@discordb.Event(name: "INVITE_DELETE")
+pub struct InviteDeleted {
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId>,
+    pub code: str,
+}
+
+@derive(Event)
+@discordb.Event(name: "STAGE_INSTANCE_CREATE")
+pub struct StageOpened {
+    @discordb.Event(whole: true)
+    pub stage: StageRoom,
+}
+
+@derive(Event)
+@discordb.Event(name: "STAGE_INSTANCE_UPDATE")
+pub struct StageUpdated {
+    @discordb.Event(whole: true)
+    pub stage: StageRoom,
+}
+
+@derive(Event)
+@discordb.Event(name: "STAGE_INSTANCE_DELETE")
+pub struct StageClosed {
+    @discordb.Event(whole: true)
+    pub stage: StageRoom,
+}

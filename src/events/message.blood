@@ -16,8 +16,87 @@ pub struct MessageEdited {
 
 @derive(Event)
 @discordb.Event(name: "MESSAGE_DELETE")
-pub struct MessageDeleted { pub id: MessageId, pub channel_id: ChannelId, pub guild_id: Option<GuildId> }
+pub struct MessageDeleted {
+    pub id: MessageId,
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId>,
+}
 
 @derive(Event)
 @discordb.Event(name: "MESSAGE_DELETE_BULK")
-pub struct MessagesDeleted { pub ids: Vec<MessageId>, pub channel_id: ChannelId, pub guild_id: Option<GuildId> }
+pub struct MessagesDeleted {
+    pub ids: Vec<MessageId>,
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId>,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_REACTION_ADD")
+pub struct ReactionAdded {
+    pub user_id: UserId,
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+    pub member: Option<Member>,
+    pub emoji: Emoji,
+    pub message_author_id: Option<UserId>,
+    pub burst: bool = false,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_REACTION_REMOVE")
+pub struct ReactionRemoved {
+    pub user_id: UserId,
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+    pub emoji: Emoji,
+    pub burst: bool = false,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_REACTION_REMOVE_ALL")
+pub struct ReactionsCleared {
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_REACTION_REMOVE_EMOJI")
+pub struct ReactionEmojiCleared {
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+    pub emoji: Emoji,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_POLL_VOTE_ADD")
+pub struct PollVoteAdded {
+    pub user_id: UserId,
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+    pub answer_id: u64,
+}
+
+@derive(Event)
+@discordb.Event(name: "MESSAGE_POLL_VOTE_REMOVE")
+pub struct PollVoteRemoved {
+    pub user_id: UserId,
+    pub channel_id: ChannelId,
+    pub message_id: MessageId,
+    pub guild_id: Option<GuildId>,
+    pub answer_id: u64,
+}
+
+@derive(Event)
+@discordb.Event(name: "TYPING_START")
+pub struct TypingStarted {
+    pub channel_id: ChannelId,
+    pub guild_id: Option<GuildId>,
+    pub user_id: UserId,
+    pub timestamp: i64 = 0,
+    pub member: Option<Member>,
+}

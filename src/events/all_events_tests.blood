@@ -1,0 +1,129 @@
+namespace discordb
+
+test "every event about a message is read, with all its fields or only the ones it must have" {
+    let _ = MessageCreated.read(r#"{"id":"7","channel_id":"7","author":{"id":"7"}}"#)?
+    let _ = MessageEdited.read(r#"{"id":"7","channel_id":"7","author":{"id":"7"}}"#)?
+    let _ = MessageDeleted.read(r#"{"id":"7","channel_id":"7","guild_id":"7"}"#)?
+    let _ = MessageDeleted.read(r#"{"id":"7","channel_id":"7"}"#)?
+    let _ = MessagesDeleted.read(r#"{"ids":["7"],"channel_id":"7","guild_id":"7"}"#)?
+    let _ = MessagesDeleted.read(r#"{"ids":["7"],"channel_id":"7"}"#)?
+    let _ = ReactionAdded.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","guild_id":"7","member":{"user":{"id":"7"}},"emoji":{"name":"👋"},"message_author_id":"7","burst":true}"#)?
+    let _ = ReactionAdded.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","emoji":{"name":"👋"}}"#)?
+    let _ = ReactionRemoved.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","guild_id":"7","emoji":{"name":"👋"},"burst":true}"#)?
+    let _ = ReactionRemoved.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","emoji":{"name":"👋"}}"#)?
+    let _ = ReactionsCleared.read(r#"{"channel_id":"7","message_id":"7","guild_id":"7"}"#)?
+    let _ = ReactionsCleared.read(r#"{"channel_id":"7","message_id":"7"}"#)?
+    let _ = ReactionEmojiCleared.read(r#"{"channel_id":"7","message_id":"7","guild_id":"7","emoji":{"name":"👋"}}"#)?
+    let _ = ReactionEmojiCleared.read(r#"{"channel_id":"7","message_id":"7","emoji":{"name":"👋"}}"#)?
+    let _ = PollVoteAdded.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","guild_id":"7","answer_id":3}"#)?
+    let _ = PollVoteAdded.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","answer_id":3}"#)?
+    let _ = PollVoteRemoved.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","guild_id":"7","answer_id":3}"#)?
+    let _ = PollVoteRemoved.read(r#"{"user_id":"7","channel_id":"7","message_id":"7","answer_id":3}"#)?
+    let _ = TypingStarted.read(r#"{"channel_id":"7","guild_id":"7","user_id":"7","timestamp":3,"member":{"user":{"id":"7"}}}"#)?
+    let _ = TypingStarted.read(r#"{"channel_id":"7","user_id":"7"}"#)?
+}
+
+test "every event about a channel is read, with all its fields or only the ones it must have" {
+    let _ = ChannelCreated.read(r#"{"id":"7"}"#)?
+    let _ = ChannelUpdated.read(r#"{"id":"7"}"#)?
+    let _ = ChannelDeleted.read(r#"{"id":"7"}"#)?
+    let _ = PinsChanged.read(r#"{"guild_id":"7","channel_id":"7","last_pin_timestamp":"2026-12-31T10:00:00.000000+00:00"}"#)?
+    let _ = PinsChanged.read(r#"{"channel_id":"7"}"#)?
+    let _ = ThreadCreated.read(r#"{"id":"7","newly_created":true}"#)?
+    let _ = ThreadCreated.read(r#"{"id":"7"}"#)?
+    let _ = ThreadUpdated.read(r#"{"id":"7"}"#)?
+    let _ = ThreadDeleted.read(r#"{"id":"7","guild_id":"7","parent_id":"7","type":11}"#)?
+    let _ = ThreadDeleted.read(r#"{"id":"7"}"#)?
+    let _ = ThreadsSynced.read(r#"{"guild_id":"7","channel_ids":["7"],"threads":[{"id":"7"}],"members":[{"user_id":"7"}]}"#)?
+    let _ = ThreadsSynced.read(r#"{"guild_id":"7"}"#)?
+    let _ = OwnThreadMemberUpdated.read(r#"{"user_id":"7","guild_id":"7"}"#)?
+    let _ = ThreadMembersChanged.read(r#"{"id":"7","guild_id":"7","member_count":3,"added_members":[{"user_id":"7"}],"removed_member_ids":["7"]}"#)?
+    let _ = ThreadMembersChanged.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = WebhooksChanged.read(r#"{"guild_id":"7","channel_id":"7"}"#)?
+    let _ = InviteCreated.read(r#"{"code":"x","channel_id":"7","guild_id":"7"}"#)?
+    let _ = InviteCreated.read(r#"{"code":"x","channel_id":"7"}"#)?
+    let _ = InviteDeleted.read(r#"{"channel_id":"7","guild_id":"7","code":"x"}"#)?
+    let _ = InviteDeleted.read(r#"{"channel_id":"7","code":"x"}"#)?
+    let _ = StageOpened.read(r#"{"id":"7","guild_id":"7","channel_id":"7"}"#)?
+    let _ = StageUpdated.read(r#"{"id":"7","guild_id":"7","channel_id":"7"}"#)?
+    let _ = StageClosed.read(r#"{"id":"7","guild_id":"7","channel_id":"7"}"#)?
+}
+
+test "every event about a guild is read, with all its fields or only the ones it must have" {
+    let _ = GuildAvailable.read(r#"{"id":"7","joined_at":"2026-12-31T10:00:00.000000+00:00","large":true,"unavailable":true,"member_count":3,"voice_states":[{"user_id":"7"}],"members":[{"user":{"id":"7"}}],"channels":[{"id":"7"}],"threads":[{"id":"7"}],"presences":[{"user":{"id":"7"}}],"stage_instances":[{"id":"7","guild_id":"7","channel_id":"7"}],"guild_scheduled_events":[{"id":"7","guild_id":"7"}],"soundboard_sounds":[{"sound_id":"7"}]}"#)?
+    let _ = GuildAvailable.read(r#"{"id":"7"}"#)?
+    let _ = GuildUpdated.read(r#"{"id":"7"}"#)?
+    let _ = GuildGone.read(r#"{"id":"7","unavailable":true}"#)?
+    let _ = GuildGone.read(r#"{"id":"7"}"#)?
+    let _ = AuditLogged.read(r#"{"id":"7","action_type":22,"guild_id":"7"}"#)?
+    let _ = EmojisChanged.read(r#"{"guild_id":"7","emojis":[{"id":"7"}]}"#)?
+    let _ = EmojisChanged.read(r#"{"guild_id":"7"}"#)?
+    let _ = StickersChanged.read(r#"{"guild_id":"7","stickers":[{"id":"7"}]}"#)?
+    let _ = StickersChanged.read(r#"{"guild_id":"7"}"#)?
+    let _ = IntegrationsChanged.read(r#"{"guild_id":"7"}"#)?
+    let _ = IntegrationCreated.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = IntegrationUpdated.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = IntegrationDeleted.read(r#"{"id":"7","guild_id":"7","application_id":"7"}"#)?
+    let _ = IntegrationDeleted.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = RoleCreated.read(r#"{"guild_id":"7","role":{"id":"7"}}"#)?
+    let _ = RoleUpdated.read(r#"{"guild_id":"7","role":{"id":"7"}}"#)?
+    let _ = RoleDeleted.read(r#"{"guild_id":"7","role_id":"7"}"#)?
+    let _ = SoundCreated.read(r#"{"sound_id":"7"}"#)?
+    let _ = SoundUpdated.read(r#"{"sound_id":"7"}"#)?
+    let _ = SoundDeleted.read(r#"{"sound_id":"7","guild_id":"7"}"#)?
+    let _ = SoundsChanged.read(r#"{"guild_id":"7","soundboard_sounds":[{"sound_id":"7"}]}"#)?
+    let _ = SoundsChanged.read(r#"{"guild_id":"7"}"#)?
+    let _ = SoundsListed.read(r#"{"guild_id":"7","soundboard_sounds":[{"sound_id":"7"}]}"#)?
+    let _ = SoundsListed.read(r#"{"guild_id":"7"}"#)?
+    let _ = ScheduledEventCreated.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = ScheduledEventUpdated.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = ScheduledEventDeleted.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = ScheduledEventUserAdded.read(r#"{"guild_scheduled_event_id":"7","user_id":"7","guild_id":"7"}"#)?
+    let _ = ScheduledEventUserRemoved.read(r#"{"guild_scheduled_event_id":"7","user_id":"7","guild_id":"7"}"#)?
+}
+
+test "every event about a member is read, with all its fields or only the ones it must have" {
+    let _ = MemberJoined.read(r#"{"user":{"id":"7"},"guild_id":"7"}"#)?
+    let _ = MemberLeft.read(r#"{"guild_id":"7","user":{"id":"7"}}"#)?
+    let _ = MemberUpdated.read(r#"{"user":{"id":"7"},"guild_id":"7"}"#)?
+    let _ = MembersChunk.read(r#"{"guild_id":"7","members":[{"user":{"id":"7"}}],"chunk_index":3,"chunk_count":3,"not_found":["7"],"presences":[{"user":{"id":"7"}}],"nonce":"x"}"#)?
+    let _ = MembersChunk.read(r#"{"guild_id":"7"}"#)?
+    let _ = MemberBanned.read(r#"{"guild_id":"7","user":{"id":"7"}}"#)?
+    let _ = MemberUnbanned.read(r#"{"guild_id":"7","user":{"id":"7"}}"#)?
+    let _ = PresenceChanged.read(r#"{"user":{"id":"7"}}"#)?
+    let _ = BotUserUpdated.read(r#"{"id":"7"}"#)?
+}
+
+test "every event about a voice is read, with all its fields or only the ones it must have" {
+    let _ = VoiceStateChanged.read(r#"{"user_id":"7"}"#)?
+    let _ = VoiceServerChanged.read(r#"{"token":"x","guild_id":"7","endpoint":"x"}"#)?
+    let _ = VoiceServerChanged.read(r#"{"token":"x","guild_id":"7"}"#)?
+    let _ = VoiceEffectSent.read(r#"{"channel_id":"7","guild_id":"7","user_id":"7","emoji":{"name":"👋"},"animation_type":3,"animation_id":3,"sound_id":"7","sound_volume":1.5}"#)?
+    let _ = VoiceEffectSent.read(r#"{"channel_id":"7","guild_id":"7","user_id":"7"}"#)?
+    let _ = VoiceStatusChanged.read(r#"{"id":"7","guild_id":"7","status":"x"}"#)?
+    let _ = VoiceStatusChanged.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = VoiceStartChanged.read(r#"{"id":"7","guild_id":"7","voice_start_time":3}"#)?
+    let _ = VoiceStartChanged.read(r#"{"id":"7","guild_id":"7"}"#)?
+    let _ = ChannelsListed.read(r#"{"guild_id":"7","channels":[{"id":"7"}]}"#)?
+    let _ = ChannelsListed.read(r#"{"guild_id":"7"}"#)?
+}
+
+test "every event about a moderation is read, with all its fields or only the ones it must have" {
+    let _ = RuleCreated.read(r#"{"id":"7","guild_id":"7","trigger_type":1}"#)?
+    let _ = RuleUpdated.read(r#"{"id":"7","guild_id":"7","trigger_type":1}"#)?
+    let _ = RuleDeleted.read(r#"{"id":"7","guild_id":"7","trigger_type":1}"#)?
+    let _ = RuleTriggered.read(r#"{"guild_id":"7","action":{"type":1},"rule_id":"7","rule_trigger_type":1,"user_id":"7","channel_id":"7","message_id":"7","alert_system_message_id":"7","content":"x","matched_keyword":"x","matched_content":"x"}"#)?
+    let _ = RuleTriggered.read(r#"{"guild_id":"7","action":{"type":1},"rule_id":"7","rule_trigger_type":1,"user_id":"7"}"#)?
+}
+
+test "every event about the app is read, with all its fields or only the ones it must have" {
+    let _ = CommandPermissionsChanged.read(r#"{"id":"7","application_id":"7","guild_id":"7"}"#)?
+    let _ = EntitlementCreated.read(r#"{"id":"7","sku_id":"7","application_id":"7"}"#)?
+    let _ = EntitlementUpdated.read(r#"{"id":"7","sku_id":"7","application_id":"7"}"#)?
+    let _ = EntitlementDeleted.read(r#"{"id":"7","sku_id":"7","application_id":"7"}"#)?
+    let _ = SubscriptionCreated.read(r#"{"id":"7","user_id":"7"}"#)?
+    let _ = SubscriptionUpdated.read(r#"{"id":"7","user_id":"7"}"#)?
+    let _ = SubscriptionDeleted.read(r#"{"id":"7","user_id":"7"}"#)?
+    let _ = GatewayLimited.read(r#"{"opcode":3,"retry_after":1.5}"#)?
+    let _ = GatewayLimited.read(r#"{"opcode":3}"#)?
+}

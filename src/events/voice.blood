@@ -1,0 +1,55 @@
+namespace discordb
+
+@derive(Event)
+@discordb.Event(name: "VOICE_STATE_UPDATE")
+pub struct VoiceStateChanged {
+    @discordb.Event(whole: true)
+    pub state: VoiceState,
+}
+
+@derive(Event)
+@discordb.Event(name: "VOICE_SERVER_UPDATE")
+pub struct VoiceServerChanged {
+    pub token: str,
+    pub guild_id: GuildId,
+    pub endpoint: Option<str>,
+}
+
+@derive(Event)
+@discordb.Event(name: "VOICE_CHANNEL_EFFECT_SEND")
+pub struct VoiceEffectSent {
+    pub channel_id: ChannelId,
+    pub guild_id: GuildId,
+    pub user_id: UserId,
+    pub emoji: Option<Emoji>,
+    pub animation_type: Option<u64>,
+    pub animation_id: Option<u64>,
+    pub sound_id: Option<Snowflake>,
+    pub sound_volume: Option<f64>,
+}
+
+@derive(Event)
+@discordb.Event(name: "VOICE_CHANNEL_STATUS_UPDATE")
+pub struct VoiceStatusChanged {
+    pub id: ChannelId,
+    pub guild_id: GuildId,
+    pub status: Option<str>,
+}
+
+@derive(Event)
+@discordb.Event(name: "VOICE_CHANNEL_START_TIME_UPDATE")
+pub struct VoiceStartChanged {
+    pub id: ChannelId,
+    pub guild_id: GuildId,
+    pub voice_start_time: Option<i64>,
+}
+
+@derive(Event)
+@discordb.Event(name: "CHANNEL_INFO")
+pub struct ChannelsListed {
+    pub guild_id: GuildId,
+    pub channels: Vec<VoiceInfo> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct VoiceInfo { pub id: ChannelId, pub status: Option<str> = .None, pub voice_start_time: Option<i64> = .None }

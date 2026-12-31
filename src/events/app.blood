@@ -1,0 +1,72 @@
+namespace discordb
+
+@derive(Event)
+@discordb.Event(name: "APPLICATION_COMMAND_PERMISSIONS_UPDATE")
+pub struct CommandPermissionsChanged {
+    @discordb.Event(whole: true)
+    pub permissions: CommandPermissions,
+}
+
+@derive(Event)
+@discordb.Event(name: "ENTITLEMENT_CREATE")
+pub struct EntitlementCreated {
+    @discordb.Event(whole: true)
+    pub entitlement: Entitlement,
+}
+
+@derive(Event)
+@discordb.Event(name: "ENTITLEMENT_UPDATE")
+pub struct EntitlementUpdated {
+    @discordb.Event(whole: true)
+    pub entitlement: Entitlement,
+}
+
+@derive(Event)
+@discordb.Event(name: "ENTITLEMENT_DELETE")
+pub struct EntitlementDeleted {
+    @discordb.Event(whole: true)
+    pub entitlement: Entitlement,
+}
+
+@derive(Event)
+@discordb.Event(name: "SUBSCRIPTION_CREATE")
+pub struct SubscriptionCreated {
+    @discordb.Event(whole: true)
+    pub subscription: Subscription,
+}
+
+@derive(Event)
+@discordb.Event(name: "SUBSCRIPTION_UPDATE")
+pub struct SubscriptionUpdated {
+    @discordb.Event(whole: true)
+    pub subscription: Subscription,
+}
+
+@derive(Event)
+@discordb.Event(name: "SUBSCRIPTION_DELETE")
+pub struct SubscriptionDeleted {
+    @discordb.Event(whole: true)
+    pub subscription: Subscription,
+}
+
+@derive(Event)
+@discordb.Event(name: "RATE_LIMITED")
+pub struct GatewayLimited {
+    pub opcode: u64,
+    pub retry_after: f64 = 0.0,
+}
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum CommandPermissionType { Role, User, Channel, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct CommandPermission { pub id: Snowflake, pub r#type: CommandPermissionType, pub permission: bool = true }
+
+@derive(Eq, std.Json)
+pub struct CommandPermissions {
+    pub id: Snowflake,
+    pub application_id: ApplicationId,
+    pub guild_id: GuildId,
+    pub permissions: Vec<CommandPermission> = [],
+}
