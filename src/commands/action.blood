@@ -1,0 +1,51 @@
+namespace discordb
+
+pub struct ActionAttributes {
+    pub name: str = "",
+    pub label: str = "",
+    pub emoji: str = "",
+    pub style: Style = .Secondary,
+}
+
+@deriver(
+    discordb.internal.derive_action,
+    attrs: ActionAttributes,
+    outputs: ["default"],
+    uses: [
+        Style, Button, discordb.internal.new_button, discordb.internal.carry, discordb.internal.carried,
+    ],
+)
+pub trait Action {
+    fn key() -> str;
+    fn look() -> Button;
+    fn pack(x: Self) -> str;
+    fn unpack(id: str) -> Self fails { Error };
+}
+
+pub fn discordb.internal.new_button(label: str, emoji: str, style: Style) -> Button {
+    dressed_button(label, emoji, style)
+}
+
+priv fn dressed_button(label: str, emoji: str, style: Style) -> Button {
+    Button { label: label.clone(), emoji: if emoji.is_empty() { .None } else { .Some(Emoji.from_str(emoji)) }, style }
+}
+
+pub fn button<A: Action>(action: A) -> Button {
+    let b = A.look()
+    b.custom_id = A.pack(action)
+    b
+}
+
+pub fn menu<A: Action>(action: A, choices: [Choice]) -> Menu {
+    Menu { custom_id: A.pack(action), kind: .Texts(choices.to_vec()) }
+}
+
+pub fn user_menu<A: Action>(action: A) -> Menu { Menu { custom_id: A.pack(action), kind: .Users } }
+
+pub fn role_menu<A: Action>(action: A) -> Menu { Menu { custom_id: A.pack(action), kind: .Roles } }
+
+pub fn people_menu<A: Action>(action: A) -> Menu { Menu { custom_id: A.pack(action), kind: .People } }
+
+pub fn channel_menu<A: Action>(action: A, types: [ChannelType]) -> Menu {
+    Menu { custom_id: A.pack(action), kind: .Channels(types.to_vec()) }
+}

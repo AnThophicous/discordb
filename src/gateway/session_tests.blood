@@ -1,0 +1,73 @@
+namespace discordb
+
+priv const HELLO: str = r#"{"op":10,"s":null,"t":null,"d":{"heartbeat_interval":1000}}"#
+priv const READY: str = r#"{"op":0,"t":"READY","s":1,"d":{"session_id":"abc","resume_gateway_url":"wss://gateway-us-east1-b.discord.gg","user":{"id":"9","username":"bot"},"guilds":[{"id":"1"},{"id":"2"}]}}"#
+
+priv fn ready_session() -> Session {
+    let s = Session {}
+    let _ = hear(mut s, HELLO, 0, 500)
+    let _ = hear(mut s, READY, 10, 500)
+    s
+}
+
+test "a session greets, beats and hears the answer" {
+    let s = Session {}
+    assert hear(mut s, HELLO, 100, 500) is .Hello
+    assert !beat_is_due(s, 599) && beat_is_due(s, 600)
+    assert beat(mut s, 600) == r#"{"op":1,"d":null}"#
+    assert !is_dead(s, 1_599) && is_dead(s, 1_600)
+    assert hear(mut s, r#"{"op":11}"#, 640, 0) is .BeatAnswered { ms: 40 }
+    assert !is_dead(s, 1_600)
+}
+
+test "after a break the session goes on where it stopped" {
+    let s = ready_session()
+    hang_up(mut s)
+    assert session_url(s, 0) == "wss://gateway-us-east1-b.discord.gg/?v=10&encoding=json"
+    let g = Greeting { token: "t", intents: 0, shard: 0, shards: 1, presence: "{}" }
+    assert introduce(s, g) == r#"{"op":6,"d":{"token":"t","session_id":"abc","seq":1}}"#
+}
+
+test "a dead resume address sends the bot back to the main one" {
+    assert session_url(ready_session(), 2) == "wss://gateway.discord.gg/?v=10&encoding=json"
+}
+
+test "odd frames never stop the bot" {
+    let s = ready_session()
+    for odd in ["", "{", "[]", "null", r#"{"op":"x"}"#, r#"{"op":0,"t":"X","d":{}}"#, r#"{"op":0,"d":{}}"#, r#"{"op":99}"#] {
+        assert hear(mut s, odd, 20, 0) is .Nonsense(_) | .Nothing
+    }
+    assert can_resume(s) && s.sequence == .Some(1)
+}
+
+test "a resume address outside Discord is not used" {
+    for url in ["wss://evil.example", "ws://gateway.discord.gg", "wss://a@evil.example/.discord.gg", "wss://x.discord.gg:80/.discord.gg"] {
+        assert !trusted_gateway(url)
+    }
+}
+
+test "Discord decides whether a session is over" {
+    let s = ready_session()
+    assert hear(mut s, r#"{"op":7,"d":null}"#, 20, 0) is .ComeBack { fresh: false }
+    assert hear(mut s, r#"{"op":9,"d":true}"#, 20, 0) is .ComeBack { fresh: false }
+    assert hear(mut s, r#"{"op":9,"d":false}"#, 20, 0) is .ComeBack { fresh: true }
+    assert is_final(4004) && is_final(4014) && !is_final(4000) && !is_final(4009)
+}
+
+test "waits grow and stay short" {
+    assert pause_before_retry(0, 999) == 0
+    for failures in 1..100 {
+        let wait = pause_before_retry(failures, 999)
+        assert wait >= 500 && wait <= 30_000
+    }
+}
+
+test "intents whose switch is off are left out with a warning" {
+    let events: Vec<str> = ["MESSAGE_CREATE", "GUILD_MEMBER_ADD"]
+    let none = choose_intents(events, [], 0)
+    assert none.bits == (1 << 9) | (1 << 12)
+    assert [w.code.clone() for w in none.warnings] == ["W102", "W103"]
+    let limited = choose_intents(events, [], (1 << 15) | (1 << 19))
+    assert limited.warnings.is_empty() && limited.bits & (1 << 15) != 0 && limited.bits & 2 != 0
+    assert choose_intents([], [], 0).bits == 0
+}

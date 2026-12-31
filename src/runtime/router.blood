@@ -1,0 +1,147 @@
+namespace discordb
+
+pub trait Event {
+    fn name() -> str;
+    fn read(json: str) -> Self fails { std.json.Bad };
+}
+
+priv struct Timer { every_ms: u64, at_start: bool = false }
+
+priv struct Plan {
+    commands: Vec<CommandSpec> = [],
+    actions: Vec<str> = [],
+    forms: Vec<str> = [],
+    events: Vec<str> = [],
+    timers: Vec<Timer> = [],
+    starts: u64 = 0,
+    suggests: Vec<str> = [],
+}
+
+priv enum Job {
+    Describe
+    Interact { given: Given, ctx: Context }
+    Happened { name: str, data: str }
+    Tick(u64)
+    Start
+}
+
+pub struct Router { priv job: Job, priv plan: Plan = Plan {}, priv handled: bool = false }
+
+pub fn Router.command<C: Command>(
+    mut on: Router, run: (C, Context) -> () fails E,
+) needs { Bot } fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.commands.push(C.spec()),
+        .Interact { given, ctx } => {
+            if on.handled || ctx.ticket.deed != .Command || !names_command(given.data, C.spec()) { return }
+            on.handled = true
+            if admit(ctx, C.spec())? { run(C.read(given, 0)?, ctx)? }
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.action<A: Action>(mut on: Router, run: (A, Context) -> () fails E) fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.actions.push(A.key()),
+        .Interact { given, ctx } => {
+            if on.handled || ctx.ticket.deed != .Press || key_in(given.data.custom_id) != A.key() { return }
+            on.handled = true
+            run(A.unpack(given.data.custom_id)?, ctx)?
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.form<F: Form>(mut on: Router, run: (F, Context) -> () fails E) fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.forms.push(F.key()),
+        .Interact { given, ctx } => {
+            if on.handled || ctx.ticket.deed != .Form || key_in(given.data.custom_id) != F.key() { return }
+            on.handled = true
+            run(F.read(returned_from(given.data))?, ctx)?
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.suggest(mut on: Router, command: str, option: str, find: (str) -> Vec<Choice> fails E)
+    needs { Bot } fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.suggests.push("$command $option"),
+        .Interact { given, ctx } => {
+            if on.handled || ctx.ticket.deed != .Typing || given.data.name != command { return }
+            let .Some(typed) = focused(given.data.options, option) else { return }
+            on.handled = true
+            ctx.suggest(find(typed)?)?
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.event<T: Event>(mut on: Router, run: (T) -> () fails E) fails { Error, E } {
+    match on.job {
+        .Describe => if !on.plan.events.contains(T.name()) { on.plan.events.push(T.name()) },
+        .Happened { name, data } => {
+            if name != T.name() { return }
+            on.handled = true
+            let event = T.read(data) catch { bad => fail Error.Unexpected("$name: $bad") }
+            run(event)?
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.every(mut on: Router, span: std.time.Duration, run: () -> () fails E) fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.timers.push(Timer { every_ms: std.num.max(span.ns, 1_000_000_000).to_u64() / 1_000_000 }),
+        .Tick(index) => {
+            let mine = on.plan.timers.len()
+            on.plan.timers.push(Timer { every_ms: 0 })
+            if mine == index { run()? }
+        },
+        _ => (),
+    }
+}
+
+pub fn Router.start(mut on: Router, run: () -> () fails E) fails { Error, E } {
+    match on.job {
+        .Describe => on.plan.starts += 1,
+        .Start => run()?,
+        _ => (),
+    }
+}
+
+priv fn names_command(data: InteractionData, spec: CommandSpec) -> bool {
+    let kind: u64 = match spec.menu { .None => 1, .Some(.User) => 2, .Some(.Message) => 3 }
+    data.name == spec.name && (data.r#type == kind || data.r#type == 0)
+}
+
+priv fn focused(options: Vec<FilledOption>, name: str) -> Option<str> {
+    for o in options {
+        if o.focused && o.name == name { return .Some(if o.value is .Some(v) { v.as_str() ?? "" } else { "" }) }
+        if focused(o.options, name) is .Some(typed) { return .Some(typed) }
+    }
+    .None
+}
+
+priv fn admit(ctx: Context, spec: CommandSpec) -> bool needs { Bot } fails { Error } {
+    if spec.owner_only && !Bot.is_owner(ctx.user.id) {
+        ctx.whisper("Only the owner of this bot can use this.")?
+        return false
+    }
+    let missing = ctx.bot_permissions.missing(spec.bot_permissions)
+    if !missing.is_empty() && ctx.guild_id.is_some() {
+        ctx.whisper("I need this permission here first: ${std.text.join([p.label() for p in missing], ", ")}.")?
+        return false
+    }
+    if spec.cooldown_s > 0 {
+        let left = Bot.cool_down("${spec.name}/${ctx.user.id}", spec.cooldown_s * 1000)
+        if left > 0 {
+            ctx.whisper(std.text.replace(Bot.settings().replies.cooldown, "{seconds}", "${(left + 999) / 1000}"))?
+            return false
+        }
+    }
+    if spec.private { ctx.defer_private()? }
+    true
+}

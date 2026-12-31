@@ -1,0 +1,129 @@
+namespace discordb
+
+priv const GATEWAY: str = "wss://gateway.discord.gg"
+priv const GATEWAY_QUERY: str = "/?v=10&encoding=json"
+
+priv struct Session {
+    sequence: Option<u64> = .None,
+    id: str = "",
+    resume_url: str = "",
+    beat_every_ms: u64 = 0,
+    next_beat_ms: u64 = 0,
+    beat_sent_ms: Option<u64> = .None,
+}
+
+priv enum Heard {
+    Nothing
+    Hello
+    BeatAsked
+    BeatAnswered { ms: u64 }
+    Happened { name: str, data: str }
+    ComeBack { fresh: bool }
+    Nonsense(str)
+}
+
+priv fn can_resume(s: Session) -> bool { !s.id.is_empty() && !s.resume_url.is_empty() && s.sequence.is_some() }
+
+priv fn session_url(s: Session, resume_failures: u64) -> str {
+    let start = if can_resume(s) && resume_failures < 2 { s.resume_url.clone() } else { GATEWAY.clone() }
+    "$start$GATEWAY_QUERY"
+}
+
+priv fn trusted_gateway(url: str) -> bool {
+    let start = std.text.strip_suffix(url, "/") ?? url.clone()
+    if !start.starts_with("wss://") || !start.ends_with(".discord.gg") || start.len() > 255 { return false }
+    for i in 6..start.len() {
+        let c = start.byte(i)
+        if !(c >= 'a' && c <= 'z' || is_digit(c) || c == '-' || c == '.') { return false }
+    }
+    true
+}
+
+priv fn hang_up(mut s: Session) {
+    s.beat_every_ms = 0
+    s.next_beat_ms = 0
+    s.beat_sent_ms = .None
+}
+
+priv fn forget_session(mut s: Session) { s = Session {} }
+
+priv fn is_final(code: u16) -> bool { code == 4004 || code >= 4010 && code <= 4014 }
+
+priv fn ends_session(code: u16) -> bool { code == 4003 || code == 4007 || code == 4009 }
+
+priv fn beat(mut s: Session, now: u64) -> str {
+    s.beat_sent_ms = .Some(now)
+    s.next_beat_ms = now + s.beat_every_ms
+    gateway_frame(1, if s.sequence is .Some(n) { "$n" } else { "null" })
+}
+
+priv fn is_dead(s: Session, now: u64) -> bool { s.beat_every_ms > 0 && now >= s.next_beat_ms && s.beat_sent_ms.is_some() }
+
+priv fn beat_is_due(s: Session, now: u64) -> bool { s.beat_every_ms > 0 && now >= s.next_beat_ms }
+
+@derive(std.Json)
+priv struct ReadyData {
+    session_id: str,
+    resume_gateway_url: str,
+    user: User,
+    guilds: Vec<ReadyGuild> = [],
+}
+
+@derive(std.Json)
+priv struct ReadyGuild { id: GuildId }
+
+priv fn hear(mut s: Session, frame: str, now: u64, chance: u64) -> Heard {
+    try { hear_frame(mut s, std.bytes.of_str(frame), now, chance)? } catch { bad => .Nonsense("$bad") }
+}
+
+priv fn hear_frame(mut s: Session, frame: [u8], now: u64, chance: u64) -> Heard fails { std.json.Bad } {
+    let c = std.json.Cursor.new(frame)
+    match c.field("op")?.as_u64()? {
+        0 => {
+            if s.beat_every_ms == 0 { return .Nonsense("an event before the greeting") }
+            let name = c.field("t")?.as_str()?
+            let sequence = c.field("s")?.as_u64()?
+            let data = c.field("d")?.raw()?
+            if name == "READY" {
+                let ready: ReadyData = std.json.decode_bytes<ReadyData>(data)?
+                s.id = ready.session_id.clone()
+                s.resume_url = if trusted_gateway(ready.resume_gateway_url) { std.text.strip_suffix(ready.resume_gateway_url, "/") ?? ready.resume_gateway_url.clone() } else { "" }
+            }
+            s.sequence = .Some(sequence)
+            .Happened { name, data: std.text.from_utf8_lossy(data) }
+        },
+        1 => .BeatAsked,
+        7 => .ComeBack { fresh: false },
+        9 => .ComeBack { fresh: !(c.opt_bool("d")? ?? false) },
+        10 => {
+            let every = c.field("d")?.field("heartbeat_interval")?.as_u64()?
+            if every == 0 || every > 600_000 { return .Nonsense("a heartbeat every $every ms") }
+            s.beat_every_ms = every
+            s.next_beat_ms = now + every * chance / 1000
+            .Hello
+        },
+        11 => {
+            let sent = s.beat_sent_ms ?? now
+            s.beat_sent_ms = .None
+            .BeatAnswered { ms: now - std.num.min(sent, now) }
+        },
+        _ => .Nothing,
+    }
+}
+
+priv struct Greeting { token: str, intents: u64, shard: u64, shards: u64, presence: str }
+
+priv fn introduce(s: Session, g: Greeting) -> str {
+    let token = std.json.encode(g.token)
+    if can_resume(s) {
+        return gateway_frame(6, "{\"token\":$token,\"session_id\":${std.json.encode(s.id)},\"seq\":${s.sequence ?? 0}}")
+    }
+    let about = "\"properties\":{\"os\":\"linux\",\"browser\":\"discordb\",\"device\":\"discordb\"}"
+    gateway_frame(2, "{\"token\":$token,\"intents\":${g.intents},$about,\"shard\":[${g.shard},${g.shards}],\"presence\":${g.presence}}")
+}
+
+priv fn pause_before_retry(failures: u64, chance: u64) -> u64 {
+    if failures == 0 { return 0 }
+    let most: u64 = std.num.min(1_000 << std.num.min(failures - 1, 5), 30_000)
+    most / 2 + most * chance / 2000
+}

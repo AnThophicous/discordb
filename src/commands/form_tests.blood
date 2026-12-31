@@ -1,0 +1,27 @@
+namespace discordb
+
+@derive(Eq, Show, Form)
+@discordb.Form(title: "Report someone")
+struct ReportTest {
+    @discordb.Form(kept: true)
+    about: UserId,
+    @discordb.Form(label: "What happened?", long: true, max_length: 500)
+    reason: str,
+    witnesses: Vec<UserId> = [],
+    urgent: bool = false,
+}
+
+test "a form is a struct on the way out" {
+    let spec = ReportTest.spec(ReportTest { about: UserId.new(7), reason: "" })
+    assert spec.id == "report_test|7" && spec.title == "Report someone"
+    let json = form_json(spec)
+    assert json.contains(r#""label":"What happened?","component":{"type":4,"custom_id":"reason","style":2,"required":true,"max_length":500}"#)
+    assert json.contains(r#""type":5,"custom_id":"witnesses","min_values":0,"max_values":1,"required":false"#)
+    assert !json.contains("about")
+}
+
+test "a form is a struct on the way back" {
+    let data = std.json.decode<InteractionData>(r#"{"custom_id":"report_test|7","components":[{"type":18,"id":1,"component":{"type":4,"custom_id":"reason","value":"spam"}},{"type":18,"component":{"type":5,"custom_id":"witnesses","values":["1","2"]}},{"type":18,"component":{"type":23,"custom_id":"urgent","value":true}}]}"#)?
+    let form = ReportTest.read(returned_from(data))?
+    assert form == ReportTest { about: UserId.new(7), reason: "spam", witnesses: [UserId.new(1), UserId.new(2)], urgent: true }
+}

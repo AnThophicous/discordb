@@ -51,7 +51,7 @@ priv struct Interaction {
     attachment_size_limit: u64 = 0,
 }
 
-priv fn Interaction.person(i: Interaction) -> User fails { Error } {
+priv fn person_in(i: Interaction) -> User fails { Error } {
     if i.user is .Some(u) { return u.clone() }
     if i.member is .Some(m) && m.user is .Some(u) { return u.clone() }
     fail Error.Unexpected("an interaction without a person")

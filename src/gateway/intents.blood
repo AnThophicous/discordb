@@ -1,0 +1,116 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, std.FromName)
+pub enum Intent {
+    Guilds
+    GuildMembers
+    GuildModeration
+    GuildExpressions
+    GuildIntegrations
+    GuildWebhooks
+    GuildInvites
+    GuildVoiceStates
+    GuildPresences
+    GuildMessages
+    GuildMessageReactions
+    GuildMessageTyping
+    DirectMessages
+    DirectMessageReactions
+    DirectMessageTyping
+    MessageContent
+    GuildScheduledEvents
+    AutoModerationConfiguration
+    AutoModerationExecution
+    GuildMessagePolls
+    DirectMessagePolls
+}
+
+pub fn Intent.bit(i: Intent) -> u64 {
+    match i {
+        .Guilds => 0, .GuildMembers => 1, .GuildModeration => 2, .GuildExpressions => 3, .GuildIntegrations => 4,
+        .GuildWebhooks => 5, .GuildInvites => 6, .GuildVoiceStates => 7, .GuildPresences => 8, .GuildMessages => 9,
+        .GuildMessageReactions => 10, .GuildMessageTyping => 11, .DirectMessages => 12, .DirectMessageReactions => 13,
+        .DirectMessageTyping => 14, .MessageContent => 15, .GuildScheduledEvents => 16,
+        .AutoModerationConfiguration => 20, .AutoModerationExecution => 21, .GuildMessagePolls => 24,
+        .DirectMessagePolls => 25,
+    }
+}
+
+priv fn intents_for(event: str) -> Vec<Intent> {
+    match event {
+        "MESSAGE_CREATE" | "MESSAGE_UPDATE" => [.GuildMessages, .DirectMessages, .MessageContent],
+        "MESSAGE_DELETE" => [.GuildMessages, .DirectMessages],
+        "MESSAGE_DELETE_BULK" => [.GuildMessages],
+        "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" | "MESSAGE_REACTION_REMOVE_ALL" | "MESSAGE_REACTION_REMOVE_EMOJI" => [
+            .GuildMessageReactions, .DirectMessageReactions,
+        ],
+        "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" => [.GuildMessagePolls, .DirectMessagePolls],
+        "TYPING_START" => [.GuildMessageTyping, .DirectMessageTyping],
+        "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" | "GUILD_MEMBER_REMOVE" => [.GuildMembers],
+        "PRESENCE_UPDATE" => [.GuildPresences],
+        "GUILD_AUDIT_LOG_ENTRY_CREATE" | "GUILD_BAN_ADD" | "GUILD_BAN_REMOVE" => [.GuildModeration],
+        "GUILD_EMOJIS_UPDATE" | "GUILD_STICKERS_UPDATE" | "GUILD_SOUNDBOARD_SOUND_CREATE" | "GUILD_SOUNDBOARD_SOUND_UPDATE" | "GUILD_SOUNDBOARD_SOUND_DELETE" | "GUILD_SOUNDBOARD_SOUNDS_UPDATE" => [
+            .GuildExpressions,
+        ],
+        "GUILD_INTEGRATIONS_UPDATE" | "INTEGRATION_CREATE" | "INTEGRATION_UPDATE" | "INTEGRATION_DELETE" => [.GuildIntegrations],
+        "WEBHOOKS_UPDATE" => [.GuildWebhooks],
+        "INVITE_CREATE" | "INVITE_DELETE" => [.GuildInvites],
+        "VOICE_STATE_UPDATE" | "VOICE_CHANNEL_EFFECT_SEND" => [.GuildVoiceStates],
+        "THREAD_MEMBERS_UPDATE" => [.Guilds, .GuildMembers],
+        "AUTO_MODERATION_RULE_CREATE" | "AUTO_MODERATION_RULE_UPDATE" | "AUTO_MODERATION_RULE_DELETE" => [
+            .AutoModerationConfiguration,
+        ],
+        "AUTO_MODERATION_ACTION_EXECUTION" => [.AutoModerationExecution],
+        "CHANNEL_PINS_UPDATE" => [.Guilds, .DirectMessages],
+        _ => {
+            if event.starts_with("GUILD_SCHEDULED_EVENT") { return [.GuildScheduledEvents] }
+            for start in ["GUILD_", "CHANNEL_", "THREAD_", "STAGE_INSTANCE_", "VOICE_CHANNEL_"] {
+                if event.starts_with(start) { return [.Guilds] }
+            }
+            []
+        },
+    }
+}
+
+priv struct Switch { intent: Intent, name: str, flags: u64, code: str, without: str }
+
+priv fn switches() -> Vec<Switch> {
+    [
+        Switch {
+            intent: .GuildPresences, name: "Presence Intent", flags: 3 << 12, code: "W101",
+            without: "the bot doesn't hear who comes online",
+        },
+        Switch {
+            intent: .GuildMembers, name: "Server Members Intent", flags: 3 << 14, code: "W102",
+            without: "the bot doesn't hear who joins or leaves",
+        },
+        Switch {
+            intent: .MessageContent, name: "Message Content Intent", flags: 3 << 18, code: "W103",
+            without: "messages arrive without their text",
+        },
+    ]
+}
+
+priv struct Wanted { bits: u64, warnings: Vec<Warning> }
+
+priv fn choose_intents(events: Vec<str>, extra: Vec<str>, app_flags: u64) -> Wanted {
+    let asked: Vec<Intent> = []
+    for e in events { for i in intents_for(e) { asked.push(i) } }
+    for name in extra {
+        let found: Option<Intent> = std.FromName.from_name(name)
+        if found is .Some(i) { asked.push(i) }
+    }
+    let bits: u64 = 0
+    for i in asked { bits |= 1 << i.bit() }
+    let warnings: Vec<Warning> = []
+    for s in switches() {
+        let bit: u64 = 1 << s.intent.bit()
+        if bits & bit == 0 || app_flags & s.flags != 0 { continue }
+        bits = bits & ~bit
+        warnings.push(Warning {
+            code: s.code.clone(), text: "${s.name} is off, so ${s.without}.",
+            fix: "Turn it on with `discordb intents --enable`, or at https://discord.com/developers/applications under Bot.",
+        })
+    }
+    Wanted { bits, warnings }
+}

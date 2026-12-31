@@ -1,0 +1,100 @@
+namespace discordb
+
+priv const FORM_SHAPE: str = "a form is a struct with one field for each thing to fill in"
+
+@budget(max_steps: 300000000)
+pub fn discordb.internal.derive_form(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { form_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn form_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Struct { fields, .. } = info.shape else { fail refuse("", FORM_SHAPE) }
+    let attrs = std.meta.def_attrs(s, s.target)
+    allow_keys(info.name, attrs, "name title", "a form: put it over a field")?
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let key = action_key(info.name, attrs)?
+    let title = std.meta.attr_str(attrs, "title", readable(info.name))?
+    if characters(title) > 45 { fail refuse(info.name, "the title of a form has up to 45 characters") }
+    let kept: Vec<std.meta.Field> = []
+    let shown: Vec<std.meta.Field> = []
+    for f in fields { if std.meta.attr_bool(f.attrs, "kept")? { kept.push(f.clone()) } else { shown.push(f.clone()) } }
+    if shown.is_empty() || shown.len() > 5 { fail refuse(info.name, "a form asks 1 to 5 things, and fields with `kept: true` don't count") }
+    let spec = form_spec(mut b, s, info.name, key, title, kept, shown)?
+    let read = form_read(mut b, s, kept, shown)?
+    std.meta.items(b, [implement(s.trait_def, own, [("key", quote { $key }), ("spec", spec), ("read", read)])])
+}
+
+priv fn form_spec(
+    mut b: std.meta.Builder, s: std.meta.Schema, at: str, key: str, title: str, kept: Vec<std.meta.Field>,
+    shown: Vec<std.meta.Field>,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let add_part = std.meta.declared_use(s, "discordb.internal.add_part")?
+    let spec_def = std.meta.declared_use(s, "discordb.FormSpec")?
+    let id = pack_body(mut b, s, key, kept)?
+    let steps: Vec<std.meta.Expr> = []
+    for f in shown {
+        let place = "$at.${f.name}"
+        let look = part_literal(mut b, s, place, f)?
+        let ty = f.ty
+        let whole = std.meta.param(mut b, 0)
+        let value = std.meta.field_expr(mut b, whole, f.name)
+        let spec = std.meta.local(mut b, "spec")
+        steps.push(quote { $add_part::<$ty>(mut $spec, $value, $look) })
+    }
+    let done = std.meta.local(mut b, "spec")
+    let block = std.meta.block_tail(mut b, steps, done)
+    let ty = std.meta.named_ty(mut b, spec_def)
+    std.meta.let_expr(mut b, "spec", ty, quote { $spec_def { title: $title, id: $id } }, block)
+}
+
+priv fn part_literal(
+    mut b: std.meta.Builder, s: std.meta.Schema, at: str, f: std.meta.Field,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    allow_keys(at, f.attrs, "label description hint long min_length max_length most kept", "a field of a form")?
+    let part = std.meta.declared_use(s, "discordb.FormPart")?
+    let name = f.name
+    let label = std.meta.attr_str(f.attrs, "label", readable(f.name))?
+    if characters(label) > 45 { fail refuse(at, "a label has up to 45 characters") }
+    let description = std.meta.attr_str(f.attrs, "description", "")?
+    let hint = std.meta.attr_str(f.attrs, "hint", "")?
+    let long = std.meta.attr_bool(f.attrs, "long")?
+    let min_length = small_number(at, f.attrs, "min_length", 4000)?
+    let max_length = small_number(at, f.attrs, "max_length", 4000)?
+    let most = std.num.max(small_number(at, f.attrs, "most", 25)?, 1)
+    let required = f.r#default is std.meta.Default.Required
+    quote {
+        $part {
+            name: $name, label: $label, description: $description, hint: $hint, long: $long, min_length: $min_length,
+            max_length: $max_length, most: $most, required: $required,
+        }
+    }
+}
+
+priv fn small_number(at: str, attrs: Vec<std.meta.AttrArg>, key: str, most: i64) -> u64 fails { std.meta.Refused } {
+    let n = std.meta.attr_int(attrs, key, 0)?
+    if n < 0 || n > most { fail refuse(at, "`$key` goes from 0 to $most") }
+    n.to_u64()
+}
+
+priv fn form_read(
+    mut b: std.meta.Builder, s: std.meta.Schema, kept: Vec<std.meta.Field>, shown: Vec<std.meta.Field>,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let carried = std.meta.declared_use(s, "discordb.internal.carried")?
+    let returned = std.meta.declared_use(s, "discordb.internal.returned")?
+    let form_id = std.meta.declared_use(s, "discordb.internal.form_id")?
+    let inits: Vec<std.meta.FieldInit> = []
+    for i in 0..kept.len() {
+        let ty = kept[i].ty
+        let back = std.meta.param(mut b, 0)
+        inits.push(std.meta.FieldInit { name: kept[i].name.clone(), value: quote { $carried::<$ty>($form_id($back), $i)? } })
+    }
+    for f in shown {
+        let ty = f.ty
+        let name = f.name
+        let back = std.meta.param(mut b, 0)
+        inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $returned::<$ty>($back, $name)? } })
+    }
+    std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+}

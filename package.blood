@@ -1,5 +1,3 @@
-/// `discordb`: Discord bots in Blood. Commands are structs, everything else is a function, and
-/// `discord.toml` says who the bot is.
 Package {
     name: "discordb"
     version: "0.1.0"

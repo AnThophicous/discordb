@@ -1,0 +1,69 @@
+namespace discordb
+
+priv const ACTION_SHAPE: str = "an action is a struct whose fields travel inside the button"
+
+@budget(max_steps: 200000000)
+pub fn discordb.internal.derive_action(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { action_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn action_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Struct { fields, .. } = info.shape else { fail refuse("", ACTION_SHAPE) }
+    let attrs = std.meta.def_attrs(s, s.target)
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let new_button = std.meta.declared_use(s, "discordb.internal.new_button")?
+    let styles = std.meta.declared_use(s, "discordb.Style")?
+    let key = action_key(info.name, attrs)?
+    let label = std.meta.attr_str(attrs, "label", readable(info.name))?
+    if characters(label) > 80 { fail refuse(info.name, "a button holds 80 characters") }
+    let emoji = std.meta.attr_str(attrs, "emoji", "")?
+    let style = std.meta.attr_variant(attrs, "style")? ?? "Secondary"
+    let pack = pack_body(mut b, s, key, fields)?
+    let inits = unpack_inits(mut b, s, fields)?
+    let unpack = std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+    std.meta.items(b, [implement(s.trait_def, own, [
+        ("key", quote { $key }), ("look", quote { $new_button($label, $emoji, $styles.$style {}) }), ("pack", pack),
+        ("unpack", unpack),
+    ])])
+}
+
+priv fn action_key(at: str, attrs: Vec<std.meta.AttrArg>) -> str fails { std.meta.Refused } {
+    let key = std.meta.attr_str(attrs, "name", snake(at))?
+    if key.is_empty() || key.len() > 40 || key.contains("|") || key.contains("%") {
+        fail refuse(at, "`$key` can't be its name: use up to 40 characters, without `|` and `%`")
+    }
+    key
+}
+
+priv fn pack_body(
+    mut b: std.meta.Builder, s: std.meta.Schema, key: str, fields: Vec<std.meta.Field>,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let carry = std.meta.declared_use(s, "discordb.internal.carry")?
+    let steps: Vec<std.meta.Expr> = []
+    for f in fields {
+        let id = std.meta.local(mut b, "id")
+        let ty = f.ty
+        let whole = std.meta.param(mut b, 0)
+        let value = std.meta.field_expr(mut b, whole, f.name)
+        steps.push(quote { $carry::<$ty>(mut $id, $value) })
+    }
+    let done = std.meta.local(mut b, "id")
+    let block = std.meta.block_tail(mut b, steps, done)
+    let text_ty = std.meta.push_ty(mut b, .Str)
+    std.meta.let_expr(mut b, "id", text_ty, quote { $key }, block)
+}
+
+priv fn unpack_inits(
+    mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.meta.Field>,
+) -> Vec<std.meta.FieldInit> fails { std.meta.Refused } {
+    let carried = std.meta.declared_use(s, "discordb.internal.carried")?
+    let inits: Vec<std.meta.FieldInit> = []
+    for i in 0..fields.len() {
+        let ty = fields[i].ty
+        let id = std.meta.param(mut b, 0)
+        inits.push(std.meta.FieldInit { name: fields[i].name.clone(), value: quote { $carried::<$ty>($id, $i)? } })
+    }
+    inits
+}

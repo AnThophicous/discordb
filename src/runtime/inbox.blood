@@ -1,0 +1,30 @@
+namespace discordb
+
+priv struct Arrival { shard: u64, name: str, data: str }
+
+priv struct Inbox { people: std.VecDeque<Arrival> = std.VecDeque.new(), others: std.VecDeque<Arrival> = std.VecDeque.new(), ticks: Vec<u64> = [], started: bool = false }
+
+priv enum Work { Arrived(Arrival), Tick(u64), Start }
+
+priv const PEOPLE_LIMIT: u64 = 100_000
+
+priv fn put(mut box: Inbox, a: Arrival, limit: u64) -> bool {
+    if a.name == "INTERACTION_CREATE" {
+        if box.people.len() >= PEOPLE_LIMIT { return false }
+        box.people.push_back(a.clone())
+        return true
+    }
+    if box.others.len() >= limit { return false }
+    box.others.push_back(a.clone())
+    true
+}
+
+priv fn take(mut box: Inbox) -> Option<Work> {
+    if box.started { box.started = false; return .Some(.Start) }
+    if box.people.pop_front() is .Some(a) { return .Some(.Arrived(a)) }
+    if box.ticks.pop() is .Some(index) { return .Some(.Tick(index)) }
+    if box.others.pop_front() is .Some(a) { return .Some(.Arrived(a)) }
+    .None
+}
+
+priv fn left_in(box: Inbox) -> u64 { box.people.len() + box.others.len() + box.ticks.len() }

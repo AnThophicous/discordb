@@ -15,6 +15,9 @@ pub shareable service Bot {
     priv fn overdue() -> Vec<Ticket> { [] }
     priv fn post(_shard: Option<u64>, _message: str) {}
     priv fn collect(_shard: u64) -> Vec<str> { [] }
+    priv fn is_owner(_id: UserId) -> bool { false }
+    priv fn set_owners(_ids: Vec<UserId>) {}
+    priv fn cool_down(_key: str, _span_ms: u64) -> u64 { 0 }
 }
 
 priv struct Opening { settings: Settings = Settings {}, token: str = "" }
@@ -27,6 +30,8 @@ priv struct Desk {
     health: Health = Health {},
     answers: Answers = Answers {},
     outgoing: Vec<Outgoing> = [],
+    owners: Vec<UserId> = [],
+    cooling: Map<str, u64> = Map.new(),
 }
 
 pub layer Bot.Live: Bot
@@ -71,7 +76,14 @@ pub layer Bot.Live: Bot
         let now = now_ms()
         desk.with { mut d => expect_answer(mut d.answers, ticket, now) }
     }
-    fn way(id: InteractionId) -> Way { desk.with { mut d => way_of(mut d.answers, id) } }
+    fn way(id: InteractionId) -> Way {
+        for _ in 0..400 {
+            let way = desk.with { mut d => way_of(mut d.answers, id) }
+            if way != .Wait { return way }
+            pause(10) catch { _ => return .Extra }
+        }
+        .Extra
+    }
     fn stage(id: InteractionId, stage: Stage) { desk.with { mut d => set_stage(mut d.answers, id, stage) } }
     fn finish(id: InteractionId) -> Way { desk.with { mut d => finish_answer(mut d.answers, id) } }
     fn overdue() -> Vec<Ticket> {
@@ -85,6 +97,12 @@ pub layer Bot.Live: Bot
             }
         } }
     }
+    fn is_owner(id: UserId) -> bool { desk.with { d => d.owners.contains(id) } }
+    fn set_owners(ids: Vec<UserId>) { desk.with { mut d => d.owners = ids.clone() } }
+    fn cool_down(key: str, span_ms: u64) -> u64 {
+        let now = now_ms()
+        desk.with { mut d => cooling_left(mut d.cooling, key, span_ms, now) }
+    }
     fn collect(shard: u64) -> Vec<str> {
         desk.with { mut d => {
             if d.outgoing.is_empty() { return [] }
@@ -93,6 +111,19 @@ pub layer Bot.Live: Bot
             mine
         } }
     }
+}
+
+priv fn cooling_left(mut cooling: Map<str, u64>, key: str, span_ms: u64, now: u64) -> u64 {
+    if cooling.get_cloned(key) is .Some(until) && until > now { return until - now }
+    if cooling.len() >= 10_000 { forget_cooled(mut cooling, now) }
+    cooling.insert(key.clone(), now + span_ms)
+    0
+}
+
+priv fn forget_cooled(mut cooling: Map<str, u64>, now: u64) {
+    let over: Vec<str> = []
+    cooling.for_each { key, until => if until <= now { over.push(key.clone()) } }
+    for key in over { let _ = cooling.remove(key) }
 }
 
 priv fn wall_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1_000_000 }

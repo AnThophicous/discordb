@@ -65,6 +65,10 @@ pub fn Request.with(move r: Request, name: str, value: str) -> Request {
 
 priv fn with_form(move r: Request, name: str, value: str) -> Request { r.form.push((name.clone(), value.clone())); r }
 
+priv fn unsigned(move r: Request) -> Request { r.signed = false; r }
+
+priv fn hurried(move r: Request) -> Request { r.repeat = .Hurry; r }
+
 pub fn Request.show(r: Request) -> str { "${method_text(r.method)} ${masked(r.path)}" }
 
 priv fn method_text(m: Method) -> str {

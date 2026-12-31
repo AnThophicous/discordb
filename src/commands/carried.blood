@@ -1,0 +1,68 @@
+namespace discordb
+
+pub trait Carried {
+    fn pack(x: Self) -> str;
+    fn unpack(text: str) -> Self fails { Error };
+}
+
+priv fn odd_id() -> Error { Error.Unexpected("a button or form carries something that can't be read") }
+
+impl Carried for str {
+    fn pack(x: Self) -> str { x.clone() }
+    fn unpack(text: str) -> Self fails { Error } { text.clone() }
+}
+
+impl Carried for bool {
+    fn pack(x: Self) -> str { if x { "1" } else { "0" } }
+    fn unpack(text: str) -> Self fails { Error } { text == "1" }
+}
+
+impl Carried for u64 {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { std.num.parse_u64(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for i64 {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { std.num.parse_i64(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for UserId {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { UserId.from_str(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for RoleId {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { RoleId.from_str(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for ChannelId {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { ChannelId.from_str(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for MessageId {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { MessageId.from_str(text) catch { _ => fail odd_id() } }
+}
+
+impl Carried for GuildId {
+    fn pack(x: Self) -> str { "$x" }
+    fn unpack(text: str) -> Self fails { Error } { GuildId.from_str(text) catch { _ => fail odd_id() } }
+}
+
+priv const BETWEEN: str = "|"
+
+pub fn discordb.internal.carry<T: Carried>(mut id: str, value: T) {
+    id.push(BETWEEN)
+    id.push(std.text.replace(std.text.replace(T.pack(value), "%", "%25"), "|", "%7C"))
+}
+
+pub fn discordb.internal.carried<T: Carried>(id: str, index: u64) -> T fails { Error } {
+    let parts = id.split(BETWEEN)
+    if index + 1 >= parts.len() { fail odd_id() }
+    T.unpack(std.text.replace(std.text.replace(parts[index + 1], "%7C", "|"), "%25", "%"))?
+}
+
+priv fn key_in(id: str) -> str { id.split(BETWEEN)[0].clone() }

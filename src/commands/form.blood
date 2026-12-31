@@ -1,0 +1,160 @@
+namespace discordb
+
+pub struct FormAttributes {
+    pub name: str = "",
+    pub title: str = "",
+    pub label: str = "",
+    pub description: str = "",
+    pub hint: str = "",
+    pub long: bool = false,
+    pub min_length: i64 = 0,
+    pub max_length: i64 = 0,
+    pub most: i64 = 0,
+    pub kept: bool = false,
+}
+
+@deriver(
+    discordb.internal.derive_form,
+    attrs: FormAttributes,
+    outputs: ["default"],
+    uses: [
+        FormSpec, FormPart, Returned, std.Vec, discordb.internal.add_part, discordb.internal.returned,
+        discordb.internal.carry, discordb.internal.carried, discordb.internal.form_id,
+    ],
+)
+pub trait Form {
+    fn key() -> str;
+    fn spec(filled: Self) -> FormSpec;
+    fn read(back: Returned) -> Self fails { Error };
+}
+
+pub struct FormSpec { pub title: str, pub id: str, pub parts: Vec<str> = [] }
+
+pub struct FormPart {
+    pub name: str,
+    pub label: str,
+    pub description: str = "",
+    pub hint: str = "",
+    pub long: bool = false,
+    pub min_length: u64 = 0,
+    pub max_length: u64 = 0,
+    pub most: u64 = 1,
+    pub required: bool = true,
+}
+
+pub struct Returned { priv id: str, priv answers: Map<str, Vec<str>>, priv resolved: Picked }
+
+pub trait Answer {
+    fn part(filled: Self, look: FormPart) -> str;
+    fn read(answers: Vec<str>, back: Returned) -> Self fails { Error };
+}
+
+priv fn text_part(filled: str, look: FormPart) -> str {
+    let style: u64 = if look.long { 2 } else { 1 }
+    let out = "{\"type\":4,\"custom_id\":${std.json.encode(look.name)},\"style\":$style,\"required\":${look.required}"
+    if look.min_length > 0 { out.push(",\"min_length\":${look.min_length}") }
+    if look.max_length > 0 { out.push(",\"max_length\":${look.max_length}") }
+    if !look.hint.is_empty() { out.push(",\"placeholder\":${std.json.encode(look.hint)}") }
+    if !filled.is_empty() { out.push(",\"value\":${std.json.encode(filled)}") }
+    out.push("}")
+    out
+}
+
+priv fn picker_part(kind: u64, look: FormPart, already: str) -> str {
+    let least: u64 = if look.required { 1 } else { 0 }
+    let out = "{\"type\":$kind,\"custom_id\":${std.json.encode(look.name)},\"min_values\":$least,\"max_values\":${std.num.max(look.most, 1)},\"required\":${look.required}"
+    if !look.hint.is_empty() && kind != 19 { out.push(",\"placeholder\":${std.json.encode(look.hint)}") }
+    if !already.is_empty() { out.push(",\"default_values\":[$already]") }
+    out.push("}")
+    out
+}
+
+priv fn only_answer(answers: Vec<str>) -> str { if answers.is_empty() { "" } else { answers[0].clone() } }
+
+impl Answer for str {
+    fn part(filled: Self, look: FormPart) -> str { text_part(filled, look) }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { only_answer(answers) }
+}
+
+impl Answer for u64 {
+    fn part(filled: Self, look: FormPart) -> str { text_part(if filled == 0 { "" } else { "$filled" }, look) }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } {
+        let written = only_answer(answers)
+        if written.trim().is_empty() { return 0 }
+        std.num.parse_u64(written.trim()) catch { _ => fail sorry("`$written` isn't a whole number.") }
+    }
+}
+
+impl Answer for bool {
+    fn part(filled: Self, look: FormPart) -> str { "{\"type\":23,\"custom_id\":${std.json.encode(look.name)},\"default\":$filled}" }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { only_answer(answers) == "true" }
+}
+
+impl Answer for Vec<UserId> {
+    fn part(filled: Self, look: FormPart) -> str {
+        picker_part(5, look, std.text.join(["{\"id\":\"$id\",\"type\":\"user\"}" for id in filled], ","))
+    }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { [UserId.unpack(a)? for a in answers] }
+}
+
+impl Answer for Vec<RoleId> {
+    fn part(filled: Self, look: FormPart) -> str {
+        picker_part(6, look, std.text.join(["{\"id\":\"$id\",\"type\":\"role\"}" for id in filled], ","))
+    }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { [RoleId.unpack(a)? for a in answers] }
+}
+
+impl Answer for Vec<ChannelId> {
+    fn part(filled: Self, look: FormPart) -> str {
+        picker_part(8, look, std.text.join(["{\"id\":\"$id\",\"type\":\"channel\"}" for id in filled], ","))
+    }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { [ChannelId.unpack(a)? for a in answers] }
+}
+
+impl Answer for Vec<Attachment> {
+    fn part(_filled: Self, look: FormPart) -> str { picker_part(19, look, "") }
+    fn read(answers: Vec<str>, back: Returned) -> Self fails { Error } {
+        [back.resolved.attachments.get_cloned(id) ?? fail odd_value("a file") for id in answers]
+    }
+}
+
+pub fn discordb.internal.add_part<T: Answer>(mut spec: FormSpec, filled: T, look: FormPart) {
+    let inner = T.part(filled, look)
+    let about = if look.description.is_empty() { "" } else { ",\"description\":${std.json.encode(look.description)}" }
+    spec.parts.push("{\"type\":18,\"label\":${std.json.encode(look.label)}$about,\"component\":$inner}")
+}
+
+pub fn discordb.internal.returned<T: Answer>(back: Returned, name: str) -> T fails { Error } {
+    T.read(answers_for(back, name), back)?
+}
+
+pub fn discordb.internal.form_id(back: Returned) -> str { sent_id(back) }
+
+priv fn sent_id(back: Returned) -> str { back.id.clone() }
+
+priv fn answers_for(back: Returned, name: str) -> Vec<str> { back.answers.get_cloned(name) ?? [] }
+
+priv fn form_json(f: FormSpec) -> str {
+    "{\"custom_id\":${std.json.encode(f.id)},\"title\":${std.json.encode(f.title)},\"components\":[${std.text.join(f.parts, ",")}]}"
+}
+
+priv fn returned_from(data: InteractionData) -> Returned {
+    let answers: Map<str, Vec<str>> = Map.new()
+    if data.components is .Some(list) {
+        for i in 0..list.len() { if list.at_view(i) is .Some(part) { gather_answers(part, mut answers) } }
+    }
+    Returned { id: data.custom_id.clone(), answers, resolved: data.resolved.clone() }
+}
+
+priv fn gather_answers(part: std.json.Value, mut answers: Map<str, Vec<str>>) {
+    if part.get_view("component") is .Some(inner) { gather_answers(inner, mut answers) }
+    for inner in json_items(part, "components") { gather_answers(inner, mut answers) }
+    let name = json_text(part, "custom_id")
+    if name.is_empty() { return }
+    let given: Vec<str> = []
+    for v in json_items(part, "values") { if v.as_str() is .Some(text) { given.push(text) } }
+    if part.get_view("value") is .Some(v) {
+        if v.as_str() is .Some(text) { given.push(text) } else if v.as_bool() is .Some(on) { given.push("$on") }
+    }
+    answers.insert(name, given)
+}

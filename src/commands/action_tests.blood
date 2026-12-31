@@ -1,0 +1,20 @@
+namespace discordb
+
+@derive(Eq, Show, Action)
+@discordb.Action(label: "Approve", style: .Success, emoji: "✅")
+struct ApproveTest { request: u64, note: str, who: UserId }
+
+test "a button carries its struct there and back" {
+    let action = ApproveTest { request: 7, note: "a|b 100%", who: UserId.new(9) }
+    let b = button(action)
+    assert b.custom_id == "approve_test|7|a%7Cb 100%25|9"
+    assert b.label == "Approve" && b.style == .Success
+    assert key_in(b.custom_id) == ApproveTest.key()
+    assert ApproveTest.unpack(b.custom_id)? == action
+}
+
+test "a button that was tampered with is refused" {
+    for id in ["approve_test", "approve_test|x|y|9", "approve_test|7|y"] {
+        assert (try ApproveTest.unpack(id)) is .Err(.Unexpected(_))
+    }
+}
