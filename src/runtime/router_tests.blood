@@ -6,7 +6,7 @@ fn BanTest.run(c: BanTest, ctx: Context) needs { Bot } fails { Error } { ctx.rep
 
 fn ApproveTest.run(a: ApproveTest, ctx: Context) needs { Bot } fails { Error } { ctx.reply("ok ${a.request}")? }
 
-fn clean() fails { Error } {}
+fn clean() {}
 
 priv fn routes(mut on: Router) needs { Bot } fails { Error } {
     on.command(PingTest.run)?
@@ -15,7 +15,7 @@ priv fn routes(mut on: Router) needs { Bot } fails { Error } {
     on.every(std.time.seconds(60), clean)?
 }
 
-priv fn serve(json: str) -> Router needs { Bot } fails { Error, std.json.Bad } {
+priv fn deliver_test(json: str) -> Router needs { Bot } fails { Error, std.json.Bad } {
     let i = std.json.decode<Interaction>(json)?
     let ctx = context_of(i)?
     Bot.expect(ctx.ticket)
@@ -38,12 +38,12 @@ test "commands and buttons reach their function" {
     provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
         discord_accepts()
         let head = r#""id":"1","application_id":"2","token":"tok","user":{"id":"5"},"#
-        let ping = serve("{$head\"type\":2,\"data\":{\"name\":\"ping_test\",\"type\":1}}")?
+        let ping = deliver_test("{$head\"type\":2,\"data\":{\"name\":\"ping_test\",\"type\":1}}")?
         assert ping.handled
         assert http.ClientStubCtrl.requests().len() == 1
-        let other = serve("{$head\"type\":2,\"data\":{\"name\":\"gone\",\"type\":1}}")?
+        let other = deliver_test("{$head\"type\":2,\"data\":{\"name\":\"gone\",\"type\":1}}")?
         assert !other.handled
-        let press = serve("{$head\"type\":3,\"data\":{\"custom_id\":\"approve_test|7||9\",\"component_type\":2}}")?
+        let press = deliver_test("{$head\"type\":3,\"data\":{\"custom_id\":\"approve_test|7||9\",\"component_type\":2}}")?
         assert press.handled
     }
 }

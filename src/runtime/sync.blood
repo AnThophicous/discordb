@@ -1,0 +1,76 @@
+namespace discordb
+
+priv const COMPARED_KEYS: str = "type name description options default_member_permissions nsfw contexts integration_types required choices value channel_types file_types min_value max_value min_length max_length autocomplete handler"
+priv const ENTRY_POINT: u64 = 4
+
+priv fn plain(v: std.json.Value) -> str {
+    if v is .Object { .. } {
+        let parts: Vec<str> = []
+        for key in COMPARED_KEYS.split(" ") {
+            if v.get_view(key) is .Some(inner) {
+                let text = plain(inner)
+                if !text.is_empty() { parts.push("\"$key\":$text") }
+            }
+        }
+        return "{${std.text.join(parts, ",")}}"
+    }
+    if v is .List { .. } {
+        let parts: Vec<str> = []
+        for i in 0..v.len() { if v.at_view(i) is .Some(inner) { parts.push(plain(inner)) } }
+        return if parts.is_empty() { "" } else { "[${std.text.join(parts, ",")}]" }
+    }
+    let text = std.json.encode(v)
+    if text == "null" || text == "false" || text == "\"\"" { "" } else { text }
+}
+
+priv struct Sorted { ours: Vec<str>, entry_points: Vec<str> }
+
+priv fn registered(answer: std.json.Value) -> Sorted {
+    let out = Sorted { ours: [], entry_points: [] }
+    for i in 0..answer.len() {
+        let .Some(c) = answer.at_view(i) else { continue }
+        if json_number(c, "type") == ENTRY_POINT { out.entry_points.push(plain(c)) } else { out.ours.push(plain(c)) }
+    }
+    out.ours.sort()
+    out
+}
+
+priv fn commands_path(app: ApplicationId, guild: Option<GuildId>) -> str {
+    if guild is .Some(g) { "/applications/$app/guilds/$g/commands" } else { "/applications/$app/commands" }
+}
+
+priv fn sync_commands(app: ApplicationId, specs: Vec<CommandSpec>, guild: Option<GuildId>) -> bool needs { Bot } fails { Error } {
+    let path = commands_path(app, guild)
+    let wanted: Vec<str> = [command_json(c) for c in specs]
+    let now = registered(Bot.send(Request.get(path))?.json()?)
+    let ours: Vec<str> = []
+    for w in wanted {
+        let v = std.json.Value.parse(w) catch { bad => fail Error.Commands("a command can't be written: $bad") }
+        ours.push(plain(v))
+    }
+    ours.sort()
+    if ours == now.ours { return false }
+    for e in now.entry_points { wanted.push(e.clone()) }
+    let _ = Bot.send(Request.put(path, "[${std.text.join(wanted, ",")}]"))?
+    true
+}
+
+priv fn keep_commands(app: ApplicationId, specs: Vec<CommandSpec>) needs { Bot, std.sys.Clock, std.sys.Random } {
+    let settings = Bot.settings().commands
+    if !settings.sync { return }
+    let failures: u64 = 0
+    loop {
+        let done = try sync_commands(app, specs, settings.guild)
+        match done {
+            .Ok(changed) => {
+                if changed { Bot.write_log(.Info, "commands updated: ${specs.len()}") }
+                return
+            },
+            .Err(e) => {
+                if !e.is_temporary() { return Bot.write_log(.Error, "the commands weren't updated: $e") }
+                failures += 1
+                if !wait_awake(pause_before_retry(failures, chance())) { return }
+            },
+        }
+    }
+}

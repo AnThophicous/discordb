@@ -25,7 +25,12 @@ priv enum Job {
     Start
 }
 
-pub struct Router { priv job: Job, priv plan: Plan = Plan {}, priv handled: bool = false }
+pub struct Router { priv job: Job, priv plan: Plan = Plan {}, priv handled: bool = false, priv turn: u64 = 0, priv skip: u64 = 0 }
+
+priv fn Router.my_turn(mut on: Router) -> bool {
+    on.turn += 1
+    on.turn > on.skip
+}
 
 pub fn Router.command<C: Command>(
     mut on: Router, run: (C, Context) -> () fails E,
@@ -35,7 +40,11 @@ pub fn Router.command<C: Command>(
         .Interact { given, ctx } => {
             if on.handled || ctx.ticket.deed != .Command || !names_command(given.data, C.spec()) { return }
             on.handled = true
-            if admit(ctx, C.spec())? { run(C.read(given, 0)?, ctx)? }
+            let spec = C.spec()
+            if !admit(ctx, spec)? { return }
+            let mine = ctx.clone()
+            mine.ticket.hidden = spec.private
+            run(C.read(given, 0)?, mine)?
         },
         _ => (),
     }
@@ -83,8 +92,7 @@ pub fn Router.event<T: Event>(mut on: Router, run: (T) -> () fails E) fails { Er
     match on.job {
         .Describe => if !on.plan.events.contains(T.name()) { on.plan.events.push(T.name()) },
         .Happened { name, data } => {
-            if name != T.name() { return }
-            on.handled = true
+            if name != T.name() || !on.my_turn() { return }
             let event = T.read(data) catch { bad => fail Error.Unexpected("$name: $bad") }
             run(event)?
         },
@@ -107,7 +115,7 @@ pub fn Router.every(mut on: Router, span: std.time.Duration, run: () -> () fails
 pub fn Router.start(mut on: Router, run: () -> () fails E) fails { Error, E } {
     match on.job {
         .Describe => on.plan.starts += 1,
-        .Start => run()?,
+        .Start => if on.my_turn() { run()? },
         _ => (),
     }
 }
@@ -142,6 +150,5 @@ priv fn admit(ctx: Context, spec: CommandSpec) -> bool needs { Bot } fails { Err
             return false
         }
     }
-    if spec.private { ctx.defer_private()? }
     true
 }

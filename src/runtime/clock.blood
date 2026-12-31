@@ -1,0 +1,47 @@
+namespace discordb
+
+priv const TICK_MS: u64 = 100
+priv const HEALTH_EVERY_MS: u64 = 10_000
+
+priv fn keep_time(timers: Vec<Timer>) needs { Bot, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let began = now_ms()
+    let due: Vec<u64> = [began + t.every_ms for t in timers]
+    let health_due: u64 = 0
+    let settings = Bot.settings()
+    while !Bot.is_stopping() || Bot.left() > 0 {
+        if settings.replies.auto_defer { gain_time_for_all() }
+        let now = now_ms()
+        for i in 0..due.len() {
+            if now >= due[i] && !Bot.is_stopping() {
+                Bot.ring(.Tick(i))
+                due[i] = now + timers[i].every_ms
+            }
+        }
+        if now >= health_due {
+            keep_health(settings.health_file)
+            health_due = now + HEALTH_EVERY_MS
+        }
+        std.sys.Clock.sleep(std.time.millis(TICK_MS.to_i64()))
+    }
+    keep_health(settings.health_file)
+}
+
+priv fn gain_time_for_all() needs { Bot, std.tasks.Tasks } {
+    let late = Bot.overdue()
+    if late.is_empty() { return }
+    scope(max_concurrency = 16) {
+        let asking: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for i in 0..late.len() { asking.push_linear(move fork { gain_time(late[i]) }) }
+        std.Vec.drain_with(move asking) { move one => one.join_ok() }
+    }
+}
+
+priv fn keep_health(path: str) needs { Bot, std.sys.Fs } {
+    if path.is_empty() { return }
+    try {
+        let cut = path.rfind("/") catch { _ => 0 }
+        if cut > 0 { std.sys.Fs.make_dir_all(path[..cut])? }
+        std.sys.Fs.write("$path.new", std.bytes.of_str(std.json.encode(Bot.health())))?
+        std.sys.Fs.rename("$path.new", path)?
+    } catch { std.sys.IoError { kind, .. } => Bot.write_log(.Debug, "$path can't be written: ${kind.message()}") }
+}

@@ -18,6 +18,16 @@ pub shareable service Bot {
     priv fn is_owner(_id: UserId) -> bool { false }
     priv fn set_owners(_ids: Vec<UserId>) {}
     priv fn cool_down(_key: str, _span_ms: u64) -> u64 { 0 }
+    priv fn arrive(_a: Arrival) -> bool { false }
+    priv fn ring(_job: Work) {}
+    priv fn next_work(_wait_ms: u64) -> Option<Work> { .None }
+    priv fn done(_job: Work) {}
+    priv fn left() -> u64 { 0 }
+    priv fn allow_starts(_s: Starts) {}
+    priv fn start_wait(_shard: u64) -> u64 { 0 }
+    priv fn stop(_why: Option<Error>) {}
+    priv fn is_stopping() -> bool { true }
+    priv fn ended_by() -> Option<Error> { .None }
 }
 
 priv struct Opening { settings: Settings = Settings {}, token: str = "" }
@@ -32,12 +42,17 @@ priv struct Desk {
     outgoing: Vec<Outgoing> = [],
     owners: Vec<UserId> = [],
     cooling: Map<str, u64> = Map.new(),
+    starts: Starts = Starts {},
+    stopping: bool = false,
+    ended_by: Option<Error> = .None,
 }
 
 pub layer Bot.Live: Bot
     needs { http.Client, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let room: std.sync.Mutex<Mailroom> = std.sync.Mutex.new(Mailroom {})
     let desk: std.sync.Mutex<Desk> = std.sync.Mutex.new(Desk {})
+    let inbox: std.sync.Mutex<Inbox> = std.sync.Mutex.new(Inbox {})
+    let bell: std.sync.Semaphore = std.sync.Semaphore.new(0)
     let journal: std.sync.Mutex<LogFile> = std.sync.Mutex.new(LogFile {})
 
     fn send(request: Request) -> Response fails { Error } {
@@ -103,6 +118,33 @@ pub layer Bot.Live: Bot
         let now = now_ms()
         desk.with { mut d => cooling_left(mut d.cooling, key, span_ms, now) }
     }
+    fn arrive(a: Arrival) -> bool {
+        let limit = desk.with { d => d.settings.limits.queue }
+        let fits = inbox.with { mut b => put(mut b, a, limit) }
+        if fits { bell.release(1) }
+        fits
+    }
+    fn ring(job: Work) { if inbox.with({ mut b => put_job(mut b, job) }) { bell.release(1) } }
+    fn next_work(wait_ms: u64) -> Option<Work> {
+        let _ = bell.acquire_timeout(1, std.time.millis(wait_ms.to_i64()))
+        inbox.with { mut b => take(mut b) }
+    }
+    fn done(job: Work) { inbox.with { mut b => put_away(mut b, job) } }
+    fn left() -> u64 { inbox.with { b => left_in(b) } }
+    fn allow_starts(s: Starts) { desk.with { mut d => learn_starts(mut d.starts, s) } }
+    fn start_wait(shard: u64) -> u64 {
+        let now = now_ms()
+        desk.with { mut d => take_start(mut d.starts, shard, now) }
+    }
+    fn stop(why: Option<Error>) {
+        desk.with { mut d => {
+            if d.ended_by.is_none() { d.ended_by = why.clone() }
+            d.stopping = true
+        } }
+        bell.release(1_000)
+    }
+    fn is_stopping() -> bool { desk.with { d => d.stopping } }
+    fn ended_by() -> Option<Error> { desk.with { d => d.ended_by.clone() } }
     fn collect(shard: u64) -> Vec<str> {
         desk.with { mut d => {
             if d.outgoing.is_empty() { return [] }

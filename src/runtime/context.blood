@@ -72,7 +72,7 @@ pub fn Context.update<M: Sendable>(ctx: Context, what: M) needs { Bot } fails { 
     }
 }
 
-pub fn Context.defer(ctx: Context) needs { Bot } fails { Error } { think(ctx, false)? }
+pub fn Context.defer(ctx: Context) needs { Bot } fails { Error } { think(ctx, ctx.ticket.hidden)? }
 
 pub fn Context.defer_private(ctx: Context) needs { Bot } fails { Error } { think(ctx, true)? }
 
@@ -93,8 +93,9 @@ priv fn think(ctx: Context, hidden: bool) needs { Bot } fails { Error } {
     first_answer(ctx, 5, if hidden { "{\"flags\":$PRIVATE}" } else { "" }, [], .Thinking { hidden })?
 }
 
-priv fn send_answer(ctx: Context, draft: Draft) needs { Bot } fails { Error } {
-    let hidden = draft.flags & PRIVATE != 0
+priv fn send_answer(ctx: Context, move draft: Draft) needs { Bot } fails { Error } {
+    let hidden = draft.flags & PRIVATE != 0 || ctx.ticket.hidden
+    if hidden { draft = draft.private() }
     match Bot.way(ctx.ticket.id) {
         .First => first_answer(ctx, 4, draft_json(draft), draft.files, .Answered)?,
         .Fill { hidden: shown_hidden } if hidden == shown_hidden => {

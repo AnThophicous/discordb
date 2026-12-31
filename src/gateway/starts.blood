@@ -1,0 +1,33 @@
+namespace discordb
+
+priv const START_EVERY_MS: u64 = 5_200
+priv const A_DAY_MS: u64 = 86_400_000
+
+@derive(Eq)
+priv struct Starts {
+    left: u64 = 1,
+    most: u64 = 1,
+    reset_ms: u64 = 0,
+    at_once: u64 = 1,
+    next: Map<u64, u64> = Map.new(),
+}
+
+priv fn learn_starts(mut s: Starts, told: Starts) {
+    s.left = told.left
+    s.most = told.most
+    s.reset_ms = told.reset_ms
+    s.at_once = std.num.max(told.at_once, 1)
+}
+
+priv fn take_start(mut s: Starts, shard: u64, now: u64) -> u64 {
+    if s.reset_ms > 0 && now >= s.reset_ms {
+        s.left = s.most
+        s.reset_ms = now + A_DAY_MS
+    }
+    if s.left == 0 { return std.num.max(s.reset_ms, now + 1_000) - now }
+    let lane = shard % s.at_once
+    if s.next.get_cloned(lane) is .Some(free) && free > now { return free - now }
+    s.next.insert(lane, now + START_EVERY_MS)
+    s.left -= 1
+    0
+}

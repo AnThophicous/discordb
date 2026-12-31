@@ -1,0 +1,117 @@
+namespace discordb
+
+priv const IDLE_MS: u64 = 5_000
+
+priv fn work(routes: (mut Router) -> Result<(), Error>) needs { Bot, std.sys.Clock } {
+    loop {
+        let next = Bot.next_work(IDLE_MS)
+        let .Some(job) = next else {
+            if Bot.is_stopping() { return }
+            continue
+        }
+        let began = now_ms()
+        let failed = do_job(job, routes)
+        Bot.done(job)
+        Bot.note(.Handled { ms: now_ms() - began, failed })
+    }
+}
+
+priv fn do_job(job: Work, routes: (mut Router) -> Result<(), Error>) -> bool needs { Bot } {
+    match job {
+        .Arrived(a) => if a.name == "INTERACTION_CREATE" { serve_person(a.data, routes) } else {
+            tell_all(.Happened { name: a.name.clone(), data: a.data.clone() }, a.name, routes)
+        },
+        .Tick(index) => tell_all(.Tick(index), "a timer", routes),
+        .Start => tell_all(.Start, "the start", routes),
+    }
+}
+
+priv fn tell_all(job: Job, what: str, routes: (mut Router) -> Result<(), Error>) -> bool needs { Bot } {
+    let failed = false
+    let done: u64 = 0
+    loop {
+        let on = Router { job: job.clone(), skip: done }
+        let went = routes(mut on)
+        let .Err(e) = went else { return failed }
+        Bot.write_log(.Error, "$what: $e")
+        failed = true
+        if on.turn <= done { return true }
+        done = on.turn
+    }
+}
+
+priv fn serve_person(data: str, routes: (mut Router) -> Result<(), Error>) -> bool needs { Bot } {
+    let i = std.json.decode<Interaction>(data) catch {
+        bad => {
+            Bot.write_log(.Error, "an interaction couldn't be read: $bad")
+            if ticket_in(data, []) is .Some(t) { apologize(t, Bot.settings().replies.error) }
+            return true
+        },
+    }
+    let ctx = context_of(i) catch { e => { Bot.write_log(.Warn, "$e"); return true } }
+    let on = Router { job: .Interact { given: Given { data: i.data.clone() }, ctx: ctx.clone() } }
+    let went = routes(mut on)
+    let subject = subject_of(i)
+    match went {
+        .Err(e) => {
+            let known = e is .Sorry(_)
+            if !known { Bot.write_log(.Error, "$subject: $e") }
+            apologize(ctx.ticket, if e is .Sorry(text) { text.clone() } else { Bot.settings().replies.error })
+            !known
+        },
+        .Ok(_) => {
+            if !on.handled {
+                Bot.write_log(.Warn, "$subject arrived, but nothing in the routes answers it")
+                apologize(ctx.ticket, Bot.settings().replies.gone)
+                return true
+            }
+            wrap_up(ctx.ticket)
+            false
+        },
+    }
+}
+
+priv fn subject_of(i: Interaction) -> str {
+    if i.data.custom_id.is_empty() { "/${i.data.name}" } else { "`${key_in(i.data.custom_id)}`" }
+}
+
+priv fn apologize(t: Ticket, text: str) needs { Bot } {
+    if t.deed == .Typing { return wrap_up(t) }
+    settle(t, private_text(text), true)
+}
+
+priv fn private_text(text: str) -> Draft { discordb.text(text).private() }
+
+priv fn wrap_up(t: Ticket) needs { Bot } { settle(t, private_text(Bot.settings().replies.done), false) }
+
+priv fn settle(t: Ticket, words: Draft, even_after: bool) needs { Bot } {
+    let sent = try {
+        match Bot.finish(t.id) {
+            .First => match t.deed {
+                .Typing => answer_ticket(t, 8, "{\"choices\":[]}", [], .Answered)?,
+                .Press if !even_after => answer_ticket(t, 6, "", [], .Answered)?,
+                _ => answer_ticket(t, 4, draft_json(words), [], .Answered)?,
+            },
+            .Fill { hidden } => fill_gap(t, words, hidden)?,
+            .Extra => if even_after && t.deed != .Typing { let _ = Bot.send(webhook_request(.Post, webhook_path(t), words, false))? },
+            .Wait => (),
+        }
+    }
+    if sent is .Err(e) { Bot.write_log(.Warn, "the last answer didn't arrive: $e") }
+}
+
+priv fn fill_gap(t: Ticket, words: Draft, hidden: bool) needs { Bot } fails { Error } {
+    if hidden {
+        let _ = Bot.send(webhook_request(.Patch, "${webhook_path(t)}/messages/@original", words, true))?
+        return
+    }
+    let _ = Bot.send(unsigned(Request.delete("${webhook_path(t)}/messages/@original")))?
+    let _ = Bot.send(webhook_request(.Post, webhook_path(t), words, false))?
+}
+
+priv fn gain_time(t: Ticket) needs { Bot } {
+    let after: Stage = if t.deed == .Press { .Noted } else { .Thinking { hidden: t.hidden } }
+    let kind: u64 = if t.deed == .Press { 6 } else { 5 }
+    let went = try answer_ticket(t, kind, if t.hidden { "{\"flags\":$PRIVATE}" } else { "" }, [], after)
+    if went is .Err(e) { Bot.write_log(.Warn, "couldn't ask Discord for more time: $e") }
+}

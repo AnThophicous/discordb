@@ -1,0 +1,218 @@
+namespace discordb
+
+pub bundle Wire = {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls,
+}
+
+priv struct Crew { shards: u64, intents: u64, events: Vec<str>, private: Vec<str> }
+
+priv enum Ending {
+    Stopped
+    Asked { fresh: bool }
+    Closed(u16)
+    Lost(str)
+}
+
+priv struct Talk { online_since: Option<u64> = .None, servers: Map<u64, bool> = Map.new(), sends: u64 = 0, sends_from: u64 = 0, unsent: Vec<str> = [] }
+
+priv const SENDS_A_MINUTE: u64 = 110
+priv const GREETING_PATIENCE_MS: u64 = 10_000
+priv const STEP_MS: u64 = 200
+
+priv fn chance() -> u64 needs { std.sys.Random } { jitter(1_000) % 1_000 }
+
+priv fn wait_awake(ms: u64) -> bool needs { Bot, std.sys.Clock } {
+    let until = now_ms() + ms
+    loop {
+        if Bot.is_stopping() { return false }
+        let now = now_ms()
+        if now >= until { return true }
+        std.sys.Clock.sleep(std.time.millis(std.num.min(until - now, STEP_MS).to_i64()))
+    }
+}
+
+priv fn run_shard(id: u64, crew: Crew) needs { Bot, Wire } {
+    let s = Session {}
+    let t = Talk {}
+    let failures: u64 = 0
+    let intents = crew.intents
+    while !Bot.is_stopping() {
+        if !wait_awake(pause_before_retry(failures, chance())) { return }
+        while !can_resume(s) {
+            let wait = Bot.start_wait(id)
+            if wait == 0 { break }
+            if wait > 60_000 { Bot.write_log(.Warn, "${Error.StartsUsedUp { reset_ms: wait }}") }
+            if !wait_awake(wait) { return }
+        }
+        Bot.note(.Shard { id, state: if can_resume(s) { .Returning } else { .Connecting } })
+        t.online_since = .None
+        let ended = hold_talk(mut s, mut t, id, crew, session_url(s, failures))
+        hang_up(mut s)
+        let lasted = if t.online_since is .Some(since) { now_ms() - since } else { 0 }
+        let steady = t.online_since.is_some() && lasted >= if ended is .Asked { .. } { 1_000 } else { 10_000 }
+        failures = if steady { 0 } else { failures + 1 }
+        match ended {
+            .Stopped => { Bot.note(.Shard { id, state: .Closed }); return },
+            .Asked { fresh } => {
+                Bot.note(.Shard { id, state: .Returning })
+                if fresh { forget_session(mut s) }
+                Bot.write_log(.Debug, "shard $id: Discord asked for a new connection")
+            },
+            .Closed(code) => {
+                if is_final(code) {
+                    Bot.note(.Shard { id, state: .Closed })
+                    return Bot.stop(.Some(if code == 4004 { .BadToken } else { .Gateway { code } }))
+                }
+                Bot.note(.Shard { id, state: .Returning })
+                if ends_session(code) { forget_session(mut s) }
+                Bot.write_log(.Info, "shard $id: the connection closed (code $code), coming back")
+            },
+            .Lost(why) => {
+                Bot.note(.Shard { id, state: .Returning })
+                Bot.write_log(.Info, "shard $id: the connection was lost ($why), coming back")
+            },
+        }
+    }
+    Bot.note(.Shard { id, state: .Closed })
+}
+
+priv fn why_lost(e: http.WsConnError) -> str {
+    match e {
+        .Transport(f) => "$f",
+        .Protocol(p) => "$p",
+    }
+}
+
+priv fn hold_talk(mut s: Session, mut t: Talk, id: u64, crew: Crew, url: str) -> Ending needs { Bot, Wire } {
+    let options = http.WsDialConfig {
+        client: http.WsClientConfig { max_frame_bytes: 64 * 1024 * 1024, max_message_bytes: 64 * 1024 * 1024 },
+    }
+    let ws = http.WsConn.connect(url, [], .None, options) catch { e => return .Lost(why_lost(e)) }
+    let ended = try converse(mut ws, mut s, mut t, id, crew)
+    if ended is .Ok(.Stopped) { ws.close(http.WsClose.normal(), 1_000) } else { ws.abort() }
+    match ended {
+        .Ok(e) => e.clone(),
+        .Err(e) => .Lost(why_lost(e)),
+    }
+}
+
+priv fn converse(
+    mut ws: http.WsConn, mut s: Session, mut t: Talk, id: u64, crew: Crew,
+) -> Ending needs { Bot, Wire } fails { http.WsConnError } {
+    let opened = now_ms()
+    let odd = chance()
+    loop {
+        if Bot.is_stopping() { return .Stopped }
+        let now = now_ms()
+        if s.beat_every_ms == 0 && now >= opened + GREETING_PATIENCE_MS { return .Lost("Discord didn't greet") }
+        if is_dead(s, now) { return .Lost("no answer to the heartbeat") }
+        if beat_is_due(s, now) { say(mut ws, beat(mut s, now))? }
+        if t.online_since.is_some() { say_waiting(mut ws, mut t, id, now)? }
+        let next = if s.beat_every_ms == 0 { now + STEP_MS } else { std.num.min(s.next_beat_ms, now + STEP_MS) }
+        let deadline = http.read_deadline(std.sys.Clock.now(), std.num.max(next, now + 1) - now)
+        let heard = ws.next_event(deadline) catch {
+            http.WsConnError.Transport(http.FetchError.Timeout {}) => continue,
+            e => fail e,
+        }
+        let .Some(event) = heard else { return .Lost("the connection ended") }
+        match event {
+            .Message(.Text(frame)) => {
+                let ended = answer_frame(mut ws, mut s, mut t, id, crew, frame, odd)?
+                if ended is .Some(e) { return e }
+            },
+            .Closed(.Clean(.Status { code, .. })) => return .Closed(code),
+            .Closed(_) => return .Lost("the connection ended"),
+            _ => (),
+        }
+    }
+}
+
+priv fn say(mut ws: http.WsConn, frame: str) needs { Wire } fails { http.WsConnError } {
+    ws.send_text(frame, http.read_deadline(std.sys.Clock.now(), 5_000))?
+}
+
+priv fn say_waiting(mut ws: http.WsConn, mut t: Talk, id: u64, now: u64) needs { Bot, Wire } fails { http.WsConnError } {
+    for m in Bot.collect(id) { t.unsent.push(m.clone()) }
+    if t.unsent.is_empty() { return }
+    if now >= t.sends_from + 60_000 { t.sends_from = now; t.sends = 0 }
+    let ready = std.num.min(t.unsent.len(), SENDS_A_MINUTE - std.num.min(t.sends, SENDS_A_MINUTE))
+    for i in 0..ready { say(mut ws, t.unsent[i])? }
+    t.sends += ready
+    t.unsent = [t.unsent[i].clone() for i in ready..t.unsent.len()]
+}
+
+priv fn answer_frame(
+    mut ws: http.WsConn, mut s: Session, mut t: Talk, id: u64, crew: Crew, frame: str, odd: u64,
+) -> Option<Ending> needs { Bot, Wire } fails { http.WsConnError } {
+    let now = now_ms()
+    match hear(mut s, frame, now, odd) {
+        .Hello => {
+            let settings = Bot.settings()
+            let g = Greeting {
+                token: Bot.token(), intents: crew.intents, shard: id, shards: crew.shards, presence: presence_json(settings.presence),
+            }
+            say(mut ws, introduce(s, g))?
+        },
+        .BeatAsked => say(mut ws, beat(mut s, now))?,
+        .BeatAnswered { ms } => Bot.note(.Latency { id, ms }),
+        .ComeBack { fresh } => return .Some(.Asked { fresh }),
+        .Nonsense(why) => {
+            Bot.note(.Dropped)
+            Bot.write_log(.Debug, "shard $id: skipped a frame that makes no sense ($why)")
+        },
+        .Happened { name, data } => pass_on(mut t, id, crew, name, data, now),
+        .Nothing => (),
+    }
+    .None
+}
+
+priv fn pass_on(mut t: Talk, id: u64, crew: Crew, name: str, data: str, now: u64) needs { Bot, std.sys.Clock } {
+    if name == "READY" || name == "RESUMED" {
+        t.online_since = .Some(now)
+        Bot.note(.Shard { id, state: .Online })
+        if name == "READY" { Bot.ring(.Start) }
+    }
+    count_servers(mut t, name, data)
+    let wanted = name == "INTERACTION_CREATE" || crew.events.contains(name)
+    Bot.note(.Received { wanted })
+    if !wanted { return }
+    if name == "INTERACTION_CREATE" && ticket_in(data, crew.private) is .Some(ticket) { Bot.expect(ticket) }
+    if !Bot.arrive(Arrival { shard: id, name: name.clone(), data: data.clone() }) { Bot.note(.Dropped) }
+}
+
+priv fn count_servers(mut t: Talk, name: str, data: str) needs { Bot } {
+    let before = t.servers.len()
+    match name {
+        "READY" => {
+            t.servers = Map.new()
+            let ready = std.json.decode<ReadyData>(data) catch { _ => return }
+            for g in ready.guilds { t.servers.insert(g.id.number(), true) }
+        },
+        "GUILD_CREATE" => if server_in(data) is .Some(server) { t.servers.insert(server, true) },
+        "GUILD_DELETE" => {
+            if !data.contains("\"unavailable\":true") && server_in(data) is .Some(server) { let _ = t.servers.remove(server) }
+        },
+        _ => return,
+    }
+    if t.servers.len() != before { Bot.note(.Servers(t.servers.len().to_i64() - before.to_i64())) }
+}
+
+priv fn server_in(data: str) -> Option<u64> {
+    let c = std.json.Cursor.new(std.bytes.of_str(data))
+    let id = c.opt_str("id") catch { _ => return .None }
+    if id is .Some(text) { .Some(std.num.parse_u64(text) catch { _ => return .None }) } else { .None }
+}
+
+priv fn ticket_in(data: str, private: Vec<str>) -> Option<Ticket> {
+    try { read_ticket(data, private)? } catch { _ => .None }
+}
+
+priv fn read_ticket(data: str, private: Vec<str>) -> Option<Ticket> fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(data))
+    let deed: Deed = match c.field("type")?.as_u64()? { 2 => .Command, 3 => .Press, 4 => .Typing, 5 => .Form, _ => return .None }
+    let name = if deed == .Command { c.field("data")?.str_or("name", "")? } else { "" }
+    .Some(Ticket {
+        id: c.field("id")?.decode<InteractionId>()?, application_id: c.field("application_id")?.decode<ApplicationId>()?,
+        token: c.field("token")?.as_str()?, deed, hidden: private.contains(name),
+    })
+}

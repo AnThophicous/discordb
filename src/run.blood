@@ -1,0 +1,186 @@
+namespace discordb
+
+pub bundle Io = {
+    Wire, http.Client, Bot, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals,
+}
+
+pub bundle Live = { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Live, Bot.Live }
+
+pub fn run(routes: (mut Router) -> Result<(), Error>) -> u8 needs { Io } {
+    try { serve(routes)?; 0 } catch {
+        e => {
+            let code = e.code()
+            Bot.write_log(.Error, if code.is_empty() { "$e" } else { "$e\n[$code] `discordb explain $code` says more" })
+            1
+        },
+    }
+}
+
+priv struct About { id: ApplicationId, flags: u64, owners: Vec<UserId> }
+
+priv struct Plans { crew: Crew, about: About, plan: Plan, workers: u64 }
+
+priv fn serve(routes: (mut Router) -> Result<(), Error>) needs { Io } fails { Error } {
+    let settings = load_settings()?
+    Bot.open(Opening { settings: settings.clone() })
+    let on = Router { job: .Describe }
+    if routes(mut on) is .Err(e) { fail e.clone() }
+    let plan = on.plan.clone()
+    check_plan(plan)?
+    if std.sys.Env.var("DISCORDB_TASK") == .Some("describe") {
+        std.sys.Stdio.write_out("${plan_json(plan)}\n") catch { _ => () }
+        return
+    }
+    let token = find_token(settings.token_env)?
+    Bot.open(Opening { settings: settings.clone(), token })
+    let watcher = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { kind, .. } => fail .Because { doing: "listening for Ctrl+C", why: kind.message() } }
+    let ended = try run_until_told(watcher, settings, plan, routes)
+    watcher.close() catch { _ => () }
+    ended?
+}
+
+priv fn load_settings() -> Settings needs { std.sys.Fs, std.sys.Stdio } fails { Error } {
+    let .Some(text) = read_file(SETTINGS_FILE)? else { return Settings {} }
+    let r = read_settings(text)
+    if !r.wrong.is_empty() { fail .Settings(std.text.join(r.wrong, "\n")) }
+    for o in r.odd { std.sys.Stdio.eprintln(o) }
+    r.settings
+}
+
+priv fn check_plan(plan: Plan) fails { Error } {
+    let seen: Vec<str> = []
+    for c in plan.commands {
+        let name = "${c.name} ${c.menu.is_some()}"
+        if seen.contains(name) { fail .Commands("two commands are called `${c.name}`") }
+        seen.push(name)
+    }
+    let keys: Vec<str> = []
+    for k in plan.actions { if keys.contains(k) { fail .Commands("two actions are called `$k`") }; keys.push(k.clone()) }
+    let forms: Vec<str> = []
+    for k in plan.forms { if forms.contains(k) { fail .Commands("two forms are called `$k`") }; forms.push(k.clone()) }
+}
+
+priv fn plan_json(plan: Plan) -> str {
+    let commands = std.text.join([command_json(c) for c in plan.commands], ",")
+    let wanted = choose_intents(plan.events, [], ~0)
+    "{\"version\":\"$VERSION\",\"commands\":[$commands],\"actions\":${std.json.encode(plan.actions)},\"forms\":${std.json.encode(plan.forms)},\"events\":${std.json.encode(plan.events)},\"intents\":${wanted.bits},\"timers\":${plan.timers.len()}}"
+}
+
+priv fn run_until_told(
+    watcher: std.sys.SignalWatcher, settings: Settings, plan: Plan, routes: (mut Router) -> Result<(), Error>,
+) needs { Io } fails { Error } {
+    let ready: std.sync.Mutex<Option<Plans>> = std.sync.Mutex.new(.None)
+    defer { let _ = std.sync.Mutex.into_inner(move ready) }
+    scope {
+        let getting_ready = fork { ready.with { mut r => r = prepare(settings, plan) } }
+        listen(watcher, settings.limits.closing_ms) { getting_ready.is_finished() }
+        getting_ready.join_ok()
+    }
+    if Bot.ended_by() is .Some(e) { fail e.clone() }
+    let .Some(plans) = ready.with({ r => r.clone() }) else { return }
+    Bot.write_log(.Info, "${settings.bot.name} ${settings.bot.version} is starting")
+    let shards = plans.crew.shards
+    let roles = shards + plans.workers + 2
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for i in 0..roles {
+            tasks.push_linear(move fork {
+                if i == 0 { keep_time(plans.plan.timers) }
+                else if i == 1 { keep_commands(plans.about.id, plans.plan.commands) }
+                else if i < 2 + shards { run_shard(i - 2, plans.crew) }
+                else { work(routes) }
+            })
+        }
+        listen(watcher, settings.limits.closing_ms) { Bot.is_stopping() && Bot.left() == 0 }
+        std.Vec.drain_with(move tasks) { move one => one.join_ok() }
+    }
+    keep_health(settings.health_file)
+    if Bot.ended_by() is .Some(e) { fail e.clone() }
+    Bot.write_log(.Info, "${settings.bot.name} has stopped")
+}
+
+priv fn listen(watcher: std.sys.SignalWatcher, closing_ms: u64, is_over: () -> bool)
+    needs { Bot, std.sys.Signals, std.sys.Clock, std.sys.Process } {
+    let leave_by: Option<u64> = .None
+    while !is_over() {
+        let heard = std.sys.Signals.wait(watcher, .Some(200_000_000)) catch { _ => .None }
+        if heard.is_some() {
+            if leave_by.is_some() { std.sys.Process.exit(130) }
+            Bot.stop(.None)
+        }
+        if Bot.is_stopping() {
+            let limit = leave_by ?? now_ms() + closing_ms
+            leave_by = .Some(limit)
+            if now_ms() >= limit {
+                Bot.write_log(.Warn, "left with ${Bot.left()} things unfinished after waiting $closing_ms ms")
+                std.sys.Process.exit(1)
+            }
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct OwnerData { id: UserId }
+
+@derive(std.Json)
+priv struct TeamMember { user: OwnerData }
+
+@derive(std.Json)
+priv struct TeamData { members: Vec<TeamMember> = [] }
+
+@derive(std.Json)
+priv struct ApplicationData {
+    id: ApplicationId,
+    flags: u64 = 0,
+    owner: Option<OwnerData> = .None,
+    team: Option<TeamData> = .None,
+}
+
+@derive(std.Json)
+priv struct StartData { total: u64, remaining: u64, reset_after: u64, max_concurrency: u64 = 1 }
+
+@derive(std.Json)
+priv struct GatewayData { shards: u64 = 1, session_start_limit: StartData }
+
+priv fn ask_patiently<T: std.Json>(path: str) -> Option<T> needs { Bot, std.sys.Clock, std.sys.Random } {
+    let failures: u64 = 0
+    loop {
+        let got = try { Bot.send(Request.get(path))?.read<T>()? }
+        match move got {
+            .Ok(v) => return .Some(v),
+            .Err(e) => {
+                let is_token = e is .Refused { status: 401, .. }
+                if is_token { Bot.stop(.Some(.BadToken)); return .None }
+                if !e.is_temporary() && !(e is .Unexpected(_)) { Bot.stop(.Some(e.clone())); return .None }
+                failures += 1
+                if failures == 1 { Bot.write_log(.Warn, "$e. Trying again until it works") }
+                if !wait_awake(pause_before_retry(failures, chance())) { return .None }
+            },
+        }
+    }
+}
+
+priv fn prepare(settings: Settings, plan: Plan) -> Option<Plans> needs { Bot, std.sys.Clock, std.sys.Random } {
+    let app: ApplicationData = ask_patiently<ApplicationData>("/applications/@me")?
+    let gateway: GatewayData = ask_patiently<GatewayData>("/gateway/bot")?
+    let owners: Vec<UserId> = []
+    if app.owner is .Some(o) { owners.push(o.id) }
+    if app.team is .Some(t) { for m in t.members { owners.push(m.user.id) } }
+    Bot.set_owners(owners.clone())
+    let limit = gateway.session_start_limit
+    Bot.allow_starts(Starts {
+        left: limit.remaining, most: limit.total, reset_ms: now_ms() + limit.reset_after, at_once: limit.max_concurrency,
+    })
+    let wanted = choose_intents(plan.events, settings.extra_intents, app.flags)
+    for w in wanted.warnings {
+        Bot.note(.Warn(w.clone()))
+        if settings.show_warnings { Bot.write_log(.Warn, "${w.text} ${w.fix}") }
+    }
+    .Some(Plans {
+        crew: Crew {
+            shards: if settings.limits.shards > 0 { settings.limits.shards } else { std.num.max(gateway.shards, 1) },
+            intents: wanted.bits, events: plan.events.clone(), private: [c.name.clone() for c in plan.commands if c.private],
+        },
+        about: About { id: app.id, flags: app.flags, owners }, plan: plan.clone(), workers: std.num.max(settings.limits.workers, 1),
+    })
+}
