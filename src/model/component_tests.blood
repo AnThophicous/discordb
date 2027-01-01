@@ -1,0 +1,7 @@
+namespace discordb
+
+test "the text of a message is found inside its panels too" {
+    let m = std.json.decode<Message>(r#"{"id":"1","channel_id":"2","author":{"id":"3"},"content":"Hi","components":[{"type":17,"id":1,"components":[{"type":10,"id":2,"content":"Shop"},{"type":9,"components":[{"type":10,"content":"A hat"}],"accessory":{"type":2,"style":2}},{"type":14,"divider":true},{"type":99}]}]}"#)?
+    assert m.all_text() == "Hi\nShop\nA hat"
+    assert m.components[0].r#type == .Box && m.components[0].components[3].r#type == .Unknown(99)
+}

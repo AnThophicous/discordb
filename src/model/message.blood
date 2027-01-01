@@ -204,6 +204,7 @@ pub struct Message {
     pub application_id: Option<ApplicationId> = .None,
     pub message_reference: Option<MessageReference> = .None,
     pub message_snapshots: Vec<Snapshot> = [],
+    pub components: Vec<Component> = [],
     pub referenced_message: Option<QuotedMessage> = .None,
     pub thread: Option<Channel> = .None,
     pub sticker_items: Vec<StickerItem> = [],

@@ -18,6 +18,8 @@ pub struct Draft {
 
 pub fn text(content: str) -> Draft { Draft { content: content.clone() } }
 
+pub fn draft<M: Sendable>(what: M) -> Draft { M.draft(what) }
+
 pub fn Draft.embed(move d: Draft, e: Embed) -> Draft { d.embeds.push(e.clone()); d }
 
 pub fn Draft.buttons(move d: Draft, row: [Button], more: [Button] = []) -> Draft {

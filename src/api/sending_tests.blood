@@ -21,3 +21,21 @@ test "deleting a message says why" {
         assert sent_reason(0) == .Some("spam")
     }
 }
+
+test "what doesn't exist is none, and the rest is still an error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        http.ClientStubCtrl.on(.Get, .Exact { path: "/api/v10/guilds/1/welcome-screen" }, 404, r#"{"message":"Unknown Guild Welcome Screen","code":10069}"#)
+        assert GuildId.new(1).welcome_screen()?.is_none()
+        http.ClientStubCtrl.on(.Get, .Exact { path: "/api/v10/guilds/2/welcome-screen" }, 403, r#"{"message":"Missing Permissions","code":50013}"#)
+        assert (try GuildId.new(2).welcome_screen()).is_err()
+    }
+}
+
+test "a message that breaks a limit never leaves" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        assert (try ChannelId.new(5).send("")) is .Err(.Invalid(_))
+        assert sent().is_empty()
+    }
+}

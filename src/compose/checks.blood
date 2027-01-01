@@ -70,7 +70,7 @@ priv fn draft_problem(d: Draft) -> str {
         if n + d.letters > 4000 { return "the text of a message with panels has up to 4000 characters, and this one has ${n + d.letters}" }
         return ""
     }
-    if n > 2000 { return "a message has up to 2000 characters, and this one has $n: send a file, or use `in_parts`" }
+    if n > 2000 { return "a message has up to 2000 characters, and this one has $n. Send a file, or cut it with `in_parts`" }
     if d.rows.len() > 5 { return "a message holds 5 rows of buttons and menus, and this one has ${d.rows.len()}" }
     if n == 0 && d.embeds.is_empty() && d.files.is_empty() && d.stickers.is_empty() && d.poll.is_empty() && d.rows.is_empty() {
         return "a message needs something in it: a text, an embed, a file, a sticker, a poll or a panel"

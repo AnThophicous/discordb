@@ -142,7 +142,9 @@ pub fn GuildId.edit_widget(id: GuildId, how: WidgetSettings, reason: str = "") -
     ask(Request.patch("/guilds/$id/widget", std.json.encode(how)).because(reason))?
 }
 
-pub fn GuildId.welcome_screen(id: GuildId) -> WelcomeScreen needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/welcome-screen"))? }
+pub fn GuildId.welcome_screen(id: GuildId) -> Option<WelcomeScreen> needs { Bot } fails { Error } {
+    if_found(try ask<WelcomeScreen>(Request.get("/guilds/$id/welcome-screen")))?
+}
 
 @derive(Eq, Default, std.Json)
 pub struct WelcomeScreenEdit {

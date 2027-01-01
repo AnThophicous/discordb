@@ -1,0 +1,60 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum ComponentType {
+    Row
+    Button
+    TextMenu
+    TextInput
+    UserMenu
+    RoleMenu
+    PeopleMenu
+    ChannelMenu
+    Section
+    Text
+    Thumbnail
+    Gallery
+    File
+    Separator
+    @discordb.Numbered(is: 17)
+    Box
+    Label
+    Upload
+    @discordb.Numbered(is: 21)
+    Radio
+    Checkboxes
+    Checkbox
+    Fold
+    More
+    MoreItem
+    @discordb.Numbered(is: 28)
+    Color
+    Unknown(u64)
+}
+
+@derive(Eq, std.Json)
+pub struct Component {
+    pub r#type: ComponentType,
+    pub id: u64 = 0,
+    pub custom_id: str = "",
+    pub label: str = "",
+    pub content: str = "",
+    pub url: str = "",
+    pub style: u64 = 0,
+    pub disabled: bool = false,
+    pub components: Vec<Component> = [],
+}
+
+priv fn gather_words(list: Vec<Component>, mut out: Vec<str>) {
+    for c in list {
+        if !c.content.is_empty() { out.push(c.content.clone()) }
+        gather_words(c.components, mut out)
+    }
+}
+
+pub fn Message.all_text(m: Message) -> str {
+    let out: Vec<str> = if m.content.is_empty() { [] } else { [m.content.clone()] }
+    gather_words(m.components, mut out)
+    std.text.join(out, "\n")
+}
