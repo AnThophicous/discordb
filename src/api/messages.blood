@@ -1,0 +1,195 @@
+namespace discordb
+
+pub struct MessagesPage {
+    pub limit: u64 = 50,
+    pub before: Option<MessageId> = .None,
+    pub after: Option<MessageId> = .None,
+    pub around: Option<MessageId> = .None,
+}
+
+pub fn ChannelId.message(id: ChannelId, message: MessageId) -> Message needs { Bot } fails { Error } {
+    ask(Request.get("/channels/$id/messages/$message"))?
+}
+
+pub fn ChannelId.messages(id: ChannelId, page: MessagesPage = MessagesPage {}) -> Vec<Message> needs { Bot } fails { Error } {
+    let r = Request.get("/channels/$id/messages").with("limit", "${page.limit}")
+    ask(only_if(only_if(only_if(r, "before", page.before), "after", page.after), "around", page.around))?
+}
+
+pub fn ChannelId.edit_message<M: Sendable>(id: ChannelId, message: MessageId, what: M) -> Message needs { Bot } fails { Error } {
+    let draft = M.draft(what)
+    let r = Request.patch("/channels/$id/messages/$message", draft_json(draft, true))
+    for f in draft.files { r.files.push(f.clone()) }
+    ask(r)?
+}
+
+pub fn ChannelId.delete_message(id: ChannelId, message: MessageId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/channels/$id/messages/$message").because(reason))?
+}
+
+@derive(std.Json)
+priv struct ManyMessages { messages: Vec<MessageId> }
+
+pub fn ChannelId.delete_messages(id: ChannelId, messages: [MessageId], reason: str = "") needs { Bot } fails { Error } {
+    let at: u64 = 0
+    while at < messages.len {
+        let end = std.num.min(at + 100, messages.len)
+        if end - at == 1 { id.delete_message(messages[at], reason)? } else {
+            let body = std.json.encode(ManyMessages { messages: messages[at..end].to_vec() })
+            tell(Request.post("/channels/$id/messages/bulk-delete", body).because(reason))?
+        }
+        at = end
+    }
+}
+
+pub fn ChannelId.publish(id: ChannelId, message: MessageId) -> Message needs { Bot } fails { Error } {
+    ask(Request.post("/channels/$id/messages/$message/crosspost"))?
+}
+
+@derive(std.Json)
+priv struct ForwardBody { message_reference: ForwardFrom }
+
+@derive(std.Json)
+priv struct ForwardFrom { r#type: u64 = 1, message_id: MessageId, channel_id: ChannelId }
+
+pub fn ChannelId.forward(id: ChannelId, message: MessageId, to: ChannelId) -> Message needs { Bot } fails { Error } {
+    let body = ForwardBody { message_reference: ForwardFrom { message_id: message, channel_id: id } }
+    ask(Request.post("/channels/$to/messages", std.json.encode(body)))?
+}
+
+pub fn ChannelId.typing(id: ChannelId) needs { Bot } fails { Error } { tell(Request.post("/channels/$id/typing"))? }
+
+priv fn reactions_path(id: ChannelId, message: MessageId, emoji: str) -> str {
+    "/channels/$id/messages/$message/reactions/${emoji_in_path(Emoji.from_str(emoji))}"
+}
+
+pub fn ChannelId.react(id: ChannelId, message: MessageId, emoji: str) needs { Bot } fails { Error } {
+    tell(Request.put("${reactions_path(id, message, emoji)}/@me"))?
+}
+
+pub fn ChannelId.unreact(id: ChannelId, message: MessageId, emoji: str) needs { Bot } fails { Error } {
+    tell(Request.delete("${reactions_path(id, message, emoji)}/@me"))?
+}
+
+pub fn ChannelId.remove_reaction(id: ChannelId, message: MessageId, emoji: str, user: UserId) needs { Bot } fails { Error } {
+    tell(Request.delete("${reactions_path(id, message, emoji)}/$user"))?
+}
+
+pub fn ChannelId.clear_reactions(id: ChannelId, message: MessageId, emoji: str = "") needs { Bot } fails { Error } {
+    let path = if emoji.is_empty() { "/channels/$id/messages/$message/reactions" } else { reactions_path(id, message, emoji) }
+    tell(Request.delete(path))?
+}
+
+pub struct ReactionsPage { pub limit: u64 = 25, pub after: Option<UserId> = .None, pub burst: bool = false }
+
+pub fn ChannelId.reactions(
+    id: ChannelId, message: MessageId, emoji: str, page: ReactionsPage = ReactionsPage {},
+) -> Vec<User> needs { Bot } fails { Error } {
+    let r = Request.get(reactions_path(id, message, emoji)).with("limit", "${page.limit}")
+    if page.burst { r = r.with("type", "1") }
+    ask(only_if(r, "after", page.after))?
+}
+
+@derive(Eq, std.Json)
+pub struct Pin { pub pinned_at: Option<Time> = .None, pub message: Message }
+
+@derive(Eq, std.Json)
+pub struct Pins { pub items: Vec<Pin> = [], pub has_more: bool = false }
+
+pub struct PinsPage { pub limit: u64 = 50, pub before: Option<Time> = .None }
+
+pub fn ChannelId.pins(id: ChannelId, page: PinsPage = PinsPage {}) -> Pins needs { Bot } fails { Error } {
+    ask(only_if(Request.get("/channels/$id/messages/pins").with("limit", "${page.limit}"), "before", page.before))?
+}
+
+pub fn ChannelId.pin(id: ChannelId, message: MessageId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.put("/channels/$id/messages/pins/$message").because(reason))?
+}
+
+pub fn ChannelId.unpin(id: ChannelId, message: MessageId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/channels/$id/messages/pins/$message").because(reason))?
+}
+
+@derive(std.Json)
+priv struct Voters { users: Vec<User> = [] }
+
+pub struct VotersPage { pub limit: u64 = 25, pub after: Option<UserId> = .None }
+
+pub fn ChannelId.voters(
+    id: ChannelId, message: MessageId, answer: u64, page: VotersPage = VotersPage {},
+) -> Vec<User> needs { Bot } fails { Error } {
+    let r = Request.get("/channels/$id/polls/$message/answers/$answer").with("limit", "${page.limit}")
+    ask<Voters>(only_if(r, "after", page.after))?.users
+}
+
+pub fn ChannelId.end_poll(id: ChannelId, message: MessageId) -> Message needs { Bot } fails { Error } {
+    ask(Request.post("/channels/$id/polls/$message/expire"))?
+}
+
+pub fn Message.fetch(m: Message) -> Message needs { Bot } fails { Error } { m.channel_id.message(m.id)? }
+
+pub fn Message.publish(m: Message) -> Message needs { Bot } fails { Error } { m.channel_id.publish(m.id)? }
+
+pub fn Message.forward(m: Message, to: ChannelId) -> Message needs { Bot } fails { Error } { m.channel_id.forward(m.id, to)? }
+
+pub fn Message.react(m: Message, emoji: str) needs { Bot } fails { Error } { m.channel_id.react(m.id, emoji)? }
+
+pub fn Message.unreact(m: Message, emoji: str) needs { Bot } fails { Error } { m.channel_id.unreact(m.id, emoji)? }
+
+pub fn Message.remove_reaction(m: Message, emoji: str, user: UserId) needs { Bot } fails { Error } {
+    m.channel_id.remove_reaction(m.id, emoji, user)?
+}
+
+pub fn Message.clear_reactions(m: Message, emoji: str = "") needs { Bot } fails { Error } { m.channel_id.clear_reactions(m.id, emoji)? }
+
+pub fn Message.reactions(m: Message, emoji: str, page: ReactionsPage = ReactionsPage {}) -> Vec<User> needs { Bot } fails { Error } {
+    m.channel_id.reactions(m.id, emoji, page)?
+}
+
+pub fn Message.pin(m: Message, reason: str = "") needs { Bot } fails { Error } { m.channel_id.pin(m.id, reason)? }
+
+pub fn Message.unpin(m: Message, reason: str = "") needs { Bot } fails { Error } { m.channel_id.unpin(m.id, reason)? }
+
+pub fn Message.voters(m: Message, answer: u64, page: VotersPage = VotersPage {}) -> Vec<User> needs { Bot } fails { Error } {
+    m.channel_id.voters(m.id, answer, page)?
+}
+
+pub fn Message.end_poll(m: Message) -> Message needs { Bot } fails { Error } { m.channel_id.end_poll(m.id)? }
+
+pub struct Search {
+    pub content: str = "",
+    pub authors: Vec<UserId> = [],
+    pub channels: Vec<ChannelId> = [],
+    pub mentions: Vec<UserId> = [],
+    pub has: Vec<str> = [],
+    pub pinned: Option<bool> = .None,
+    pub before: Option<MessageId> = .None,
+    pub after: Option<MessageId> = .None,
+    pub limit: u64 = 25,
+    pub offset: u64 = 0,
+    pub oldest_first: bool = false,
+    pub by_relevance: bool = false,
+}
+
+@derive(Eq, std.Json)
+pub struct Found { pub total_results: u64 = 0, pub messages: Vec<Vec<Message>> = [], pub threads: Vec<Channel> = [] }
+
+pub fn Found.all(f: Found) -> Vec<Message> {
+    let out: Vec<Message> = []
+    for group in f.messages { for m in group { out.push(m.clone()) } }
+    out
+}
+
+pub fn GuildId.search(id: GuildId, what: Search) -> Found needs { Bot } fails { Error } {
+    let r = Request.get("/guilds/$id/messages/search").with("limit", "${what.limit}")
+    if what.offset > 0 { r = r.with("offset", "${what.offset}") }
+    if !what.content.is_empty() { r = r.with("content", what.content) }
+    for a in what.authors { r = r.with("author_id", "$a") }
+    for c in what.channels { r = r.with("channel_id", "$c") }
+    for u in what.mentions { r = r.with("mentions", "$u") }
+    for h in what.has { r = r.with("has", h) }
+    r = only_if(only_if(only_if(r, "pinned", what.pinned), "max_id", what.before), "min_id", what.after)
+    if what.oldest_first { r = r.with("sort_order", "asc") }
+    if what.by_relevance { r = r.with("sort_by", "relevance") }
+    ask(r)?
+}

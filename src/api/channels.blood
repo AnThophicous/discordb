@@ -1,0 +1,187 @@
+namespace discordb
+
+@derive(Eq, Default, std.Json)
+pub struct ChannelEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub r#type: std.FieldPatch<ChannelType> = .Unchanged,
+    @std.Json(omit_empty)
+    pub position: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub topic: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub nsfw: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub rate_limit_per_user: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub bitrate: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub user_limit: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub permission_overwrites: std.FieldPatch<Vec<Overwrite>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub parent_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub rtc_region: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub video_quality_mode: std.FieldPatch<VideoQuality> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_auto_archive_duration: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub flags: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub available_tags: std.FieldPatch<Vec<Tag>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_reaction_emoji: std.FieldPatch<DefaultReaction> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_thread_rate_limit_per_user: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_sort_order: std.FieldPatch<SortOrder> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_forum_layout: std.FieldPatch<ForumLayout> = .Unchanged,
+    @std.Json(omit_empty)
+    pub archived: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub auto_archive_duration: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub locked: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub invitable: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub applied_tags: std.FieldPatch<Vec<TagId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn ChannelId.fetch(id: ChannelId) -> Channel needs { Bot } fails { Error } { ask(Request.get("/channels/$id"))? }
+
+pub fn ChannelId.edit(id: ChannelId, move how: ChannelEdit) -> Channel needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/channels/$id", std.json.encode(how)).because(why))?
+}
+
+pub fn ChannelId.delete(id: ChannelId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/channels/$id").because(reason))?
+}
+
+pub trait PermissionTarget {
+    fn overwrite_id(x: Self) -> Snowflake;
+    fn overwrite_type() -> OverwriteType;
+}
+
+impl PermissionTarget for RoleId {
+    fn overwrite_id(x: Self) -> Snowflake { Snowflake.new(x.number()) }
+    fn overwrite_type() -> OverwriteType { .Role }
+}
+
+impl PermissionTarget for UserId {
+    fn overwrite_id(x: Self) -> Snowflake { Snowflake.new(x.number()) }
+    fn overwrite_type() -> OverwriteType { .Member }
+}
+
+pub fn overwrite<P: PermissionTarget>(who: P, allow: [Permission] = [], deny: [Permission] = []) -> Overwrite {
+    Overwrite { id: who.overwrite_id(), r#type: P.overwrite_type(), allow: Permissions.of(allow), deny: Permissions.of(deny) }
+}
+
+@derive(std.Json)
+priv struct OverwriteBody { allow: Permissions, deny: Permissions, r#type: OverwriteType }
+
+pub fn ChannelId.permit<P: PermissionTarget>(
+    id: ChannelId, who: P, allow: [Permission] = [], deny: [Permission] = [], reason: str = "",
+) needs { Bot } fails { Error } {
+    let body = OverwriteBody { allow: Permissions.of(allow), deny: Permissions.of(deny), r#type: P.overwrite_type() }
+    tell(Request.put("/channels/$id/permissions/${who.overwrite_id()}", std.json.encode(body)).because(reason))?
+}
+
+pub fn ChannelId.reset_permissions<P: PermissionTarget>(id: ChannelId, who: P, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/channels/$id/permissions/${who.overwrite_id()}").because(reason))?
+}
+
+pub fn ChannelId.permissions_of<P: PermissionTarget>(id: ChannelId, who: P) -> Permissions needs { Bot } fails { Error } {
+    let kind = if P.overwrite_type() == .Role { "role" } else { "member" }
+    ask<Allowed>(Request.get("/channels/$id/permissions/$kind/${who.overwrite_id()}"))?.permissions
+}
+
+@derive(Eq, Default, std.Json)
+pub struct NewInvite {
+    pub max_age: u64 = 86_400,
+    pub max_uses: u64 = 0,
+    pub temporary: bool = false,
+    pub unique: bool = false,
+    @std.Json(omit_empty)
+    pub target_type: Option<InviteTarget> = .None,
+    @std.Json(omit_empty)
+    pub target_user_id: Option<UserId> = .None,
+    @std.Json(omit_empty)
+    pub target_application_id: Option<ApplicationId> = .None,
+    @std.Json(omit_empty)
+    pub role_ids: Vec<RoleId> = [],
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn ChannelId.create_invite(id: ChannelId, move how: NewInvite = NewInvite {}) -> Invite needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.post("/channels/$id/invites", std.json.encode(how)).because(why))?
+}
+
+pub fn ChannelId.invites(id: ChannelId) -> Vec<Invite> needs { Bot } fails { Error } { ask(Request.get("/channels/$id/invites"))? }
+
+@derive(std.Json)
+priv struct FollowBody { webhook_channel_id: ChannelId }
+
+@derive(Eq, std.Json)
+pub struct Followed { pub channel_id: ChannelId, pub webhook_id: WebhookId }
+
+pub fn ChannelId.follow(id: ChannelId, into: ChannelId, reason: str = "") -> Followed needs { Bot } fails { Error } {
+    ask(Request.post("/channels/$id/followers", std.json.encode(FollowBody { webhook_channel_id: into })).because(reason))?
+}
+
+@derive(std.Json)
+priv struct StatusBody { status: Option<str> }
+
+pub fn ChannelId.set_voice_status(id: ChannelId, text: str, reason: str = "") needs { Bot } fails { Error } {
+    let status: Option<str> = if text.is_empty() { .None } else { .Some(text.clone()) }
+    tell(Request.put("/channels/$id/voice-status", std.json.encode(StatusBody { status })).because(reason))?
+}
+
+@derive(std.Json)
+priv struct SoundBody { sound_id: SoundId, @std.Json(omit_empty) source_guild_id: Option<GuildId> }
+
+pub fn ChannelId.play_sound(id: ChannelId, sound: SoundId, from: Option<GuildId> = .None) needs { Bot } fails { Error } {
+    tell(Request.post("/channels/$id/send-soundboard-sound", std.json.encode(SoundBody { sound_id: sound, source_guild_id: from })))?
+}
+
+@derive(std.Json)
+priv struct StageBody {
+    @std.Json(omit_empty)
+    channel_id: Option<ChannelId> = .None,
+    topic: str,
+    @std.Json(omit_empty)
+    send_start_notification: Option<bool> = .None,
+    @std.Json(omit_empty)
+    guild_scheduled_event_id: Option<ScheduledEventId> = .None,
+}
+
+pub struct StageOptions { pub notify_everyone: bool = false, pub event: Option<ScheduledEventId> = .None, pub reason: str = "" }
+
+pub fn ChannelId.open_stage(id: ChannelId, topic: str, how: StageOptions = StageOptions {}) -> StageRoom needs { Bot } fails { Error } {
+    named("the topic of a stage", topic, 1, 120)?
+    let body = StageBody {
+        channel_id: .Some(id), topic: topic.clone(), send_start_notification: .Some(how.notify_everyone),
+        guild_scheduled_event_id: how.event,
+    }
+    ask(Request.post("/stage-instances", std.json.encode(body)).because(how.reason))?
+}
+
+pub fn ChannelId.stage(id: ChannelId) -> StageRoom needs { Bot } fails { Error } { ask(Request.get("/stage-instances/$id"))? }
+
+pub fn ChannelId.set_stage_topic(id: ChannelId, topic: str, reason: str = "") -> StageRoom needs { Bot } fails { Error } {
+    named("the topic of a stage", topic, 1, 120)?
+    ask(Request.patch("/stage-instances/$id", std.json.encode(StageBody { topic: topic.clone() })).because(reason))?
+}
+
+pub fn ChannelId.close_stage(id: ChannelId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/stage-instances/$id").because(reason))?
+}

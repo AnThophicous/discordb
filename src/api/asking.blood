@@ -1,0 +1,25 @@
+namespace discordb
+
+priv fn ask<T: std.Json>(r: Request) -> T needs { Bot } fails { Error } { Bot.send(r)?.read<T>()? }
+
+priv fn tell(r: Request) needs { Bot } fails { Error } { let _ = Bot.send(r)? }
+
+priv fn said(mut reason: str) -> str {
+    let why = reason.clone()
+    reason = ""
+    why
+}
+
+priv fn only_if<T: std.Show>(r: Request, name: str, value: Option<T>) -> Request {
+    if value is .Some(v) { r.clone().with(name, "$v") } else { r.clone() }
+}
+
+priv fn joined<T: std.Show>(ids: [T]) -> str { std.text.join(["$id" for id in ids], ",") }
+
+priv fn named(what: str, name: str, least: u64, most: u64) fails { Error } {
+    let n = characters(name)
+    if n < least || n > most { fail Error.Invalid("$what has $least to $most characters, and this one has $n") }
+}
+
+@derive(std.Json)
+priv struct Allowed { permissions: Permissions }

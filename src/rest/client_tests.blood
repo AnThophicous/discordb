@@ -2,7 +2,7 @@ namespace discordb
 
 priv layer Quiet = { std.sys.Clock.Test, std.sys.Random.Fixed }
 
-priv fn ask(r: Request) -> Result<Response, Error>
+priv fn ask_once(r: Request) -> Result<Response, Error>
     needs { http.Client, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     let room = std.sync.Mutex.new<Mailroom>(Mailroom {})
     defer { let _ = std.sync.Mutex.into_inner(move room) }
@@ -41,7 +41,7 @@ test "a file's name can't write headers" {
 test "a normal answer comes back" {
     provide { Quiet, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_get("/api/v10/users/@me", 200, r#"{"id":"7"}"#)
-        let answer = ask(Request.get("/users/@me"))?
+        let answer = ask_once(Request.get("/users/@me"))?
         assert answer.status == 200
         assert json_text(answer.json()?, "id") == "7"
     }
@@ -50,7 +50,7 @@ test "a normal answer comes back" {
 test "a refusal says what, why and where" {
     provide { Quiet, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_post("/api/v10/channels/1/messages", 403, r#"{"message":"Missing Permissions","code":50013}"#)
-        let .Err(e) = ask(Request.post("/channels/1/messages", "{}")) else { fail Error.Unexpected("it went through") }
+        let .Err(e) = ask_once(Request.post("/channels/1/messages", "{}")) else { fail Error.Unexpected("it went through") }
         assert e.code() == "D203"
         assert e.discord_code() == 50013
         assert "$e" == "[D203] Discord refused POST /channels/1/messages: Missing Permissions (403, code 50013)"
@@ -73,9 +73,9 @@ test "trouble at Discord is tried again only when that can't do anything twice" 
     provide { Quiet, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_get("/api/v10/gateway/bot", 502, "bad gateway")
         http.ClientStubCtrl.on_post("/api/v10/guilds/1/channels", 502, "bad gateway")
-        assert ask(Request.get("/gateway/bot")) is .Err(.Unavailable { status: 502, .. })
+        assert ask_once(Request.get("/gateway/bot")) is .Err(.Unavailable { status: 502, .. })
         assert http.ClientStubCtrl.requests().len() == MOST_TRIES
-        assert ask(Request.post("/guilds/1/channels", "{}")) is .Err(.Unavailable { .. })
+        assert ask_once(Request.post("/guilds/1/channels", "{}")) is .Err(.Unavailable { .. })
         assert http.ClientStubCtrl.requests().len() == MOST_TRIES + 1
     }
 }
@@ -84,9 +84,9 @@ test "a lost request goes out again only when Discord never saw it" {
     provide { Quiet, std.tasks.Tasks.Deterministic, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_error(.Post, .Exact { path: "/api/v10/a" }, .Connect { detail: "refused" })
         http.ClientStubCtrl.on_error(.Post, .Exact { path: "/api/v10/b" }, .Transport { detail: "reset" })
-        assert ask(Request.post("/a")) is .Err(.Network(_))
+        assert ask_once(Request.post("/a")) is .Err(.Network(_))
         assert http.ClientStubCtrl.requests().len() == MOST_TRIES
-        assert ask(Request.post("/b")) is .Err(.Network(_))
+        assert ask_once(Request.post("/b")) is .Err(.Network(_))
         assert http.ClientStubCtrl.requests().len() == MOST_TRIES + 1
     }
 }

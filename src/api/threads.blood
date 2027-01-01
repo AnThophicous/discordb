@@ -1,0 +1,120 @@
+namespace discordb
+
+@derive(Eq, Default, std.Json)
+pub struct ThreadOptions {
+    @std.Json(omit_empty)
+    pub auto_archive_duration: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub rate_limit_per_user: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub invitable: Option<bool> = .None,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+    pub private: bool = false,
+}
+
+@derive(std.Json)
+priv struct ThreadBody {
+    name: str,
+    @std.Json(omit_empty)
+    r#type: Option<ChannelType> = .None,
+    @std.Json(omit_empty)
+    auto_archive_duration: Option<u64> = .None,
+    @std.Json(omit_empty)
+    rate_limit_per_user: Option<u64> = .None,
+    @std.Json(omit_empty)
+    invitable: Option<bool> = .None,
+}
+
+priv fn thread_body(name: str, how: ThreadOptions, kind: Option<ChannelType>) -> str fails { Error } {
+    named("the name of a thread", name, 1, 100)?
+    std.json.encode(ThreadBody {
+        name: name.clone(), r#type: kind, auto_archive_duration: how.auto_archive_duration,
+        rate_limit_per_user: how.rate_limit_per_user, invitable: how.invitable,
+    })
+}
+
+pub fn ChannelId.start_thread(id: ChannelId, name: str, how: ThreadOptions = ThreadOptions {}) -> Channel needs { Bot } fails { Error } {
+    let kind: ChannelType = if how.private { .PrivateThread } else { .PublicThread }
+    ask(Request.post("/channels/$id/threads", thread_body(name, how, .Some(kind))?).because(how.reason))?
+}
+
+pub fn ChannelId.start_thread_from(
+    id: ChannelId, message: MessageId, name: str, how: ThreadOptions = ThreadOptions {},
+) -> Channel needs { Bot } fails { Error } {
+    ask(Request.post("/channels/$id/messages/$message/threads", thread_body(name, how, .None)?).because(how.reason))?
+}
+
+pub fn Message.start_thread(m: Message, name: str, how: ThreadOptions = ThreadOptions {}) -> Channel needs { Bot } fails { Error } {
+    m.channel_id.start_thread_from(m.id, name, how)?
+}
+
+pub struct PostOptions {
+    pub tags: Vec<TagId> = [],
+    pub auto_archive_duration: Option<u64> = .None,
+    pub rate_limit_per_user: Option<u64> = .None,
+    pub reason: str = "",
+}
+
+pub fn ChannelId.create_post<M: Sendable>(
+    id: ChannelId, name: str, what: M, how: PostOptions = PostOptions {},
+) -> Channel needs { Bot } fails { Error } {
+    named("the name of a post", name, 1, 100)?
+    let draft = M.draft(what)
+    let parts: Vec<str> = ["\"name\":${std.json.encode(name)}", "\"message\":${draft_json(draft)}"]
+    if !how.tags.is_empty() { parts.push("\"applied_tags\":${std.json.encode(how.tags)}") }
+    if how.auto_archive_duration is .Some(minutes) { parts.push("\"auto_archive_duration\":$minutes") }
+    if how.rate_limit_per_user is .Some(seconds) { parts.push("\"rate_limit_per_user\":$seconds") }
+    let r = Request.post("/channels/$id/threads", "{${std.text.join(parts, ",")}}").because(how.reason)
+    for f in draft.files { r.files.push(f.clone()) }
+    ask(r)?
+}
+
+pub fn ChannelId.join_thread(id: ChannelId) needs { Bot } fails { Error } { tell(Request.put("/channels/$id/thread-members/@me"))? }
+
+pub fn ChannelId.leave_thread(id: ChannelId) needs { Bot } fails { Error } { tell(Request.delete("/channels/$id/thread-members/@me"))? }
+
+pub fn ChannelId.add_to_thread(id: ChannelId, user: UserId) needs { Bot } fails { Error } {
+    tell(Request.put("/channels/$id/thread-members/$user"))?
+}
+
+pub fn ChannelId.remove_from_thread(id: ChannelId, user: UserId) needs { Bot } fails { Error } {
+    tell(Request.delete("/channels/$id/thread-members/$user"))?
+}
+
+pub fn ChannelId.thread_member(id: ChannelId, user: UserId) -> ThreadMember needs { Bot } fails { Error } {
+    ask(Request.get("/channels/$id/thread-members/$user").with("with_member", "true"))?
+}
+
+pub struct ThreadMembersPage { pub limit: u64 = 100, pub after: Option<UserId> = .None }
+
+pub fn ChannelId.thread_members(
+    id: ChannelId, page: ThreadMembersPage = ThreadMembersPage {},
+) -> Vec<ThreadMember> needs { Bot } fails { Error } {
+    let r = Request.get("/channels/$id/thread-members").with("with_member", "true").with("limit", "${page.limit}")
+    ask(only_if(r, "after", page.after))?
+}
+
+@derive(Eq, std.Json)
+pub struct Threads { pub threads: Vec<Channel> = [], pub members: Vec<ThreadMember> = [], pub has_more: bool = false }
+
+pub struct ArchivedPage { pub limit: u64 = 50, pub before: Option<Time> = .None }
+
+pub fn ChannelId.archived_threads(id: ChannelId, page: ArchivedPage = ArchivedPage {}) -> Threads needs { Bot } fails { Error } {
+    ask(only_if(Request.get("/channels/$id/threads/archived/public").with("limit", "${page.limit}"), "before", page.before))?
+}
+
+pub fn ChannelId.private_archived_threads(id: ChannelId, page: ArchivedPage = ArchivedPage {}) -> Threads needs { Bot } fails { Error } {
+    ask(only_if(Request.get("/channels/$id/threads/archived/private").with("limit", "${page.limit}"), "before", page.before))?
+}
+
+pub struct JoinedArchivedPage { pub limit: u64 = 50, pub before: Option<ChannelId> = .None }
+
+pub fn ChannelId.joined_archived_threads(
+    id: ChannelId, page: JoinedArchivedPage = JoinedArchivedPage {},
+) -> Threads needs { Bot } fails { Error } {
+    let r = Request.get("/channels/$id/users/@me/threads/archived/private").with("limit", "${page.limit}")
+    ask(only_if(r, "before", page.before))?
+}
+
+pub fn GuildId.active_threads(id: GuildId) -> Threads needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/threads/active"))? }
