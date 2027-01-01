@@ -1,0 +1,125 @@
+namespace discordb
+
+priv fn row_problem(row: [Button], more: [Button]) -> str {
+    let n = row.len + if more.len > 0 { 1 } else { 0 }
+    if n == 0 { return "a row needs at least one button" }
+    if n > 5 { return "a row holds 5 buttons, counting the one that opens the extra menu, and this one has $n" }
+    if more.len > 8 { return "the extra menu of a row holds 8 items, and this one has ${more.len}" }
+    for b in row {
+        if b.label.is_empty() && b.emoji.is_none() { return "a button needs a label or an emoji" }
+        if characters(b.label) > 80 { return "the label of a button has up to 80 characters, and `${b.label}` has ${characters(b.label)}" }
+        if b.custom_id.len() > 100 { return "what a button carries has to fit in 100 characters, and `${b.label}` needs ${b.custom_id.len()}" }
+    }
+    for b in more {
+        if b.label.is_empty() || characters(b.label) > 80 { return "an item of the extra menu has a label of 1 to 80 characters" }
+        if b.custom_id.len() > 100 { return "what a button carries has to fit in 100 characters, and `${b.label}` needs ${b.custom_id.len()}" }
+    }
+    ""
+}
+
+priv fn menu_problem(m: Menu) -> str {
+    if m.custom_id.len() > 100 { return "what a menu carries has to fit in 100 characters, and this one needs ${m.custom_id.len()}" }
+    if characters(m.hint) > 150 { return "the hint of a menu has up to 150 characters" }
+    if m.most > 25 || m.least > m.most { return "a menu lets people pick up to 25 things, and the least can't be over the most" }
+    let .Texts(list) = m.kind else { return "" }
+    if list.is_empty() || list.len() > 25 { return "a menu has 1 to 25 choices, and this one has ${list.len()}" }
+    for c in list {
+        if std.num.max(characters(c.label), std.num.max(characters(c.value), characters(c.description))) > 100 {
+            return "a choice has up to 100 characters in its label, its value and its description"
+        }
+    }
+    ""
+}
+
+priv fn embed_problem(list: Vec<Embed>) -> str {
+    if list.len() > 10 { return "a message holds 10 embeds, and this one has ${list.len()}" }
+    let whole: u64 = 0
+    for e in list {
+        for (what, words, most) in [
+            ("title", e.title.clone(), 256u64), ("description", e.description.clone(), 4096),
+            ("footer", if e.footer is .Some(f) { f.text.clone() } else { "" }, 2048),
+            ("author", if e.author is .Some(a) { a.name.clone() } else { "" }, 256),
+        ] {
+            let n = characters(words)
+            if n > most { return "the $what of an embed has up to $most characters, and this one has $n" }
+            whole += n
+        }
+        if e.fields.len() > 25 { return "an embed holds 25 fields, and this one has ${e.fields.len()}" }
+        for f in e.fields {
+            let (name, value) = (characters(f.name), characters(f.value))
+            if name == 0 || name > 256 { return "the name of a field has 1 to 256 characters, and this one has $name" }
+            if value == 0 || value > 1024 { return "the value of a field has 1 to 1024 characters, and `${f.name}` has $value" }
+            whole += name + value
+        }
+    }
+    if whole > 6000 { return "all the embeds of a message hold 6000 characters together, and these have $whole" }
+    ""
+}
+
+priv fn draft_problem(d: Draft) -> str {
+    if !d.wrong.is_empty() { return d.wrong.clone() }
+    let n = characters(d.content)
+    if d.files.len() > 10 { return "a message holds 10 files, and this one has ${d.files.len()}" }
+    if d.stickers.len() > 3 { return "a message holds 3 stickers, and this one has ${d.stickers.len()}" }
+    if d.flags & PANELS != 0 {
+        if !d.embeds.is_empty() || !d.stickers.is_empty() || !d.poll.is_empty() {
+            return "a message with a panel can't have embeds, stickers or a poll: put everything in the panel"
+        }
+        let pieces = d.pieces + if n > 0 { 1 } else { 0 }
+        if pieces > 40 { return "a message with panels holds 40 pieces, and this one has $pieces" }
+        if n + d.letters > 4000 { return "the text of a message with panels has up to 4000 characters, and this one has ${n + d.letters}" }
+        return ""
+    }
+    if n > 2000 { return "a message has up to 2000 characters, and this one has $n: send a file, or use `in_parts`" }
+    if d.rows.len() > 5 { return "a message holds 5 rows of buttons and menus, and this one has ${d.rows.len()}" }
+    if n == 0 && d.embeds.is_empty() && d.files.is_empty() && d.stickers.is_empty() && d.poll.is_empty() && d.rows.is_empty() {
+        return "a message needs something in it: a text, an embed, a file, a sticker, a poll or a panel"
+    }
+    embed_problem(d.embeds)
+}
+
+priv fn drafted<M: Sendable>(what: M) -> Draft fails { Error } {
+    let d = M.draft(what)
+    let problem = draft_problem(d)
+    if !problem.is_empty() { fail Error.Invalid(problem) }
+    d
+}
+
+pub fn in_parts(words: str, most: u64 = 2000) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    let size: u64 = 0
+    for line in words.split("\n") {
+        for piece in cut(line, most) {
+            let n = characters(piece)
+            if size > 0 && size + n + 1 > most {
+                out.push(now.clone())
+                now = ""
+                size = 0
+            }
+            if size > 0 { now.push("\n"); size += 1 }
+            now.push(piece)
+            size += n
+        }
+    }
+    if !now.trim().is_empty() { out.push(now) }
+    out
+}
+
+priv fn cut(line: str, most: u64) -> Vec<str> {
+    if characters(line) <= most { return [line.clone()] }
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let n: u64 = 0
+    for i in 0..line.len() {
+        if line.byte(i) & 0xC0 == 0x80 { continue }
+        if n == most {
+            out.push(line[start..i].clone())
+            start = i
+            n = 0
+        }
+        n += 1
+    }
+    out.push(line[start..].clone())
+    out
+}

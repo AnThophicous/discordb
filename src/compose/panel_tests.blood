@@ -1,0 +1,62 @@
+namespace discordb
+
+test "a panel is written as components and nothing else" {
+    let p = panel("# Shop").text_with_picture("A hat", picture("https://example.com/hat.png", "a hat")).line()
+        .text_with_button("10 coins", Button { custom_id: "buy" }.label("Buy")).color(0x5865F2)
+    let v = std.json.Value.parse(draft_json(Sendable.draft(p)))?
+    assert json_number(v, "flags") == 32768 && json_text(v, "content").is_empty()
+    let boxes = json_items(v, "components")
+    assert boxes.len() == 1 && json_number(boxes[0], "type") == 17 && json_number(boxes[0], "accent_color") == 5793266
+    let inside = json_items(boxes[0], "components")
+    assert [json_number(x, "type") for x in inside] == [10, 9, 14, 9]
+}
+
+test "a panel carries pictures, files, folds and the extra menu" {
+    let more = [Button { custom_id: "edit" }.label("Edit"), Button { custom_id: "drop" }.label("Delete").style(.Danger)]
+    let p = panel().pictures([picture("https://example.com/1.png"), picture("https://example.com/2.png").hidden()])
+        .file(File.text("notes.txt", "hi")).fold("More", panel("Details"), true).buttons([link("Site", "https://example.com")], more)
+    let d = text("Hello").panel(p)
+    assert draft_problem(d) == "" && d.files.len() == 1
+    let v = std.json.Value.parse(draft_json(d))?
+    let parts = json_items(v, "components")
+    assert [json_number(x, "type") for x in parts] == [10, 12, 13, 24, 1]
+    let row = json_items(parts[4], "components")
+    let items = json_items(json_items(row[1], "groups")[0], "components")
+    assert json_number(row[1], "type") == 25 && json_number(items[1], "style") == 2 && json_text(items[1], "custom_id") == "drop"
+    assert draft_json(d, true).contains(r#""content":null,"embeds":null"#)
+}
+
+test "a poll says what it asks" {
+    let d = Sendable.draft(poll("Pizza?", ["Yes", "No"]).answer("Maybe", "🤔").hours(2).several())
+    assert draft_problem(d) == ""
+    assert draft_json(d).contains(r#""poll":{"question":{"text":"Pizza?"},"answers":[{"poll_media":{"text":"Yes"}},{"poll_media":{"text":"No"}},{"poll_media":{"text":"Maybe","emoji":{"name":"🤔","animated":false}}}],"duration":2,"allow_multiselect":true}"#)
+}
+
+test "a message that Discord would refuse is stopped with the reason" {
+    let six: Vec<Button> = [Button { custom_id: "x" }.label("X") for _ in 0..6]
+    let long = std.text.repeat("a", 2001)
+    for (d, words) in [
+        (text(""), "needs something in it"), (text(long), "up to 2000 characters, and this one has 2001"),
+        (text("x").buttons([]), "at least one button"), (text("x").buttons(six), "this one has 6"),
+        (text("x").buttons([Button { custom_id: "x" }]), "a label or an emoji"),
+        (text("x").menu(Menu { custom_id: "m", kind: .Texts([]) }), "1 to 25 choices"),
+        (Sendable.draft(embed(std.text.repeat("t", 257))), "the title of an embed has up to 256 characters, and this one has 257"),
+        (Sendable.draft(embed("t").field("", "v")), "the name of a field"),
+        (Sendable.draft(panel("x")).embed(embed("t")), "can't have embeds"), (Sendable.draft(panel()), "needs something inside"),
+        (Sendable.draft(poll("Alone?")), "1 to 10 answers"),
+        (Sendable.draft(poll("Long?", ["a"]).days(33)), "1 hour to 32 days"),
+    ] {
+        assert draft_problem(d).contains(words)
+    }
+    let most = text("x").buttons(six[0..5])
+    assert draft_problem(most) == ""
+}
+
+test "a long text is cut between lines, and inside a line only when it has to" {
+    assert in_parts("short") == ["short"]
+    assert in_parts("one\ntwo\nthree", 8) == ["one\ntwo", "three"]
+    assert in_parts("çãéíõ", 2) == ["çã", "éí", "õ"]
+    let pieces = in_parts(std.text.repeat("linha de teste\n", 1000))
+    for p in pieces { assert characters(p) <= 2000 }
+    assert pieces.len() == 8
+}

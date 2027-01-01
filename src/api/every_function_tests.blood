@@ -1,0 +1,595 @@
+namespace discordb
+
+test "functions about messages ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/channels/5/messages/9", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = ChannelId.new(5).message(MessageId.new(9))?
+        was_sent(0, "GET /channels/5/messages/9", r#""#)
+        answers(.Get, "/channels/5/messages", r#"[{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}]"#)
+        let _ = ChannelId.new(5).messages(limit: 10, before: .Some(MessageId.new(9)))?
+        was_sent(1, "GET /channels/5/messages?limit=10&before=9", r#""#)
+        answers(.Patch, "/channels/5/messages/9", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = ChannelId.new(5).edit_message(MessageId.new(9), "new")?
+        was_sent(2, "PATCH /channels/5/messages/9", r#""content":"new","embeds":[],"components":[]"#)
+        answers(.Delete, "/channels/5/messages/9", "")
+        ChannelId.new(5).delete_message(MessageId.new(9), "spam")?
+        was_sent(3, "DELETE /channels/5/messages/9", r#""#, "spam")
+        answers(.Post, "/channels/5/messages/bulk-delete", "")
+        ChannelId.new(5).delete_messages([MessageId.new(9), MessageId.new(10)])?
+        was_sent(4, "POST /channels/5/messages/bulk-delete", r#"{"messages":["9","10"]}"#)
+        answers(.Post, "/channels/5/messages/9/crosspost", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = ChannelId.new(5).publish(MessageId.new(9))?
+        was_sent(5, "POST /channels/5/messages/9/crosspost", r#""#)
+        answers(.Post, "/channels/6/messages", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = ChannelId.new(5).forward(MessageId.new(9), ChannelId.new(6))?
+        was_sent(6, "POST /channels/6/messages", r#"{"message_reference":{"type":1,"message_id":"9","channel_id":"5"}}"#)
+        answers(.Post, "/channels/5/typing", "")
+        ChannelId.new(5).typing()?
+        was_sent(7, "POST /channels/5/typing", r#""#)
+        answers(.Put, "/channels/5/messages/9/reactions/%F0%9F%91%8B/@me", "")
+        ChannelId.new(5).react(MessageId.new(9), "👋")?
+        was_sent(8, "PUT /channels/5/messages/9/reactions/%F0%9F%91%8B/@me", r#""#)
+        answers(.Delete, "/channels/5/messages/9/reactions/wave%3A6/@me", "")
+        ChannelId.new(5).unreact(MessageId.new(9), "<:wave:6>")?
+        was_sent(9, "DELETE /channels/5/messages/9/reactions/wave%3A6/@me", r#""#)
+        answers(.Delete, "/channels/5/messages/9/reactions/%F0%9F%91%8B/7", "")
+        ChannelId.new(5).remove_reaction(MessageId.new(9), "👋", UserId.new(7))?
+        was_sent(10, "DELETE /channels/5/messages/9/reactions/%F0%9F%91%8B/7", r#""#)
+        answers(.Delete, "/channels/5/messages/9/reactions", "")
+        ChannelId.new(5).clear_reactions(MessageId.new(9))?
+        was_sent(11, "DELETE /channels/5/messages/9/reactions", r#""#)
+        answers(.Delete, "/channels/5/messages/9/reactions/%F0%9F%91%8B", "")
+        ChannelId.new(5).clear_reactions(MessageId.new(9), "👋")?
+        was_sent(12, "DELETE /channels/5/messages/9/reactions/%F0%9F%91%8B", r#""#)
+        answers(.Get, "/channels/5/messages/9/reactions/%F0%9F%91%8B", r#"[{"id":"7"}]"#)
+        let _ = ChannelId.new(5).reactions(MessageId.new(9), "👋", burst: true)?
+        was_sent(13, "GET /channels/5/messages/9/reactions/%F0%9F%91%8B?limit=25&type=1", r#""#)
+        answers(.Get, "/channels/5/messages/pins", r#"{"items":[{"pinned_at":"2026-12-31T10:00:00+00:00","message":{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}}],"has_more":true}"#)
+        let _ = ChannelId.new(5).pins()?
+        was_sent(14, "GET /channels/5/messages/pins?limit=50", r#""#)
+        answers(.Put, "/channels/5/messages/pins/9", "")
+        ChannelId.new(5).pin(MessageId.new(9), "keep")?
+        was_sent(15, "PUT /channels/5/messages/pins/9", r#""#, "keep")
+        answers(.Delete, "/channels/5/messages/pins/9", "")
+        ChannelId.new(5).unpin(MessageId.new(9))?
+        was_sent(16, "DELETE /channels/5/messages/pins/9", r#""#)
+        answers(.Get, "/channels/5/polls/9/answers/2", r#"{"users":[{"id":"7"}]}"#)
+        let _ = ChannelId.new(5).voters(MessageId.new(9), 2)?
+        was_sent(17, "GET /channels/5/polls/9/answers/2?limit=25", r#""#)
+        answers(.Post, "/channels/5/polls/9/expire", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = ChannelId.new(5).end_poll(MessageId.new(9))?
+        was_sent(18, "POST /channels/5/polls/9/expire", r#""#)
+        answers(.Get, "/guilds/1/messages/search", r#"{"total_results":1,"messages":[[{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}]]}"#)
+        let _ = GuildId.new(1).search(content: "hello", authors: [UserId.new(7)], has: ["link"])?
+        was_sent(19, "GET /guilds/1/messages/search?limit=25&content=hello&author_id=7&has=link", r#""#)
+    }
+}
+
+test "functions about channels ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/channels/5", r#"{"id":"5"}"#)
+        let _ = ChannelId.new(5).fetch()?
+        was_sent(0, "GET /channels/5", r#""#)
+        answers(.Patch, "/channels/5", r#"{"id":"5"}"#)
+        let _ = ChannelId.new(5).edit(name: .Set("new"), topic: .Clear, reason: "tidy")?
+        was_sent(1, "PATCH /channels/5", r#"{"name":"new","topic":null}"#, "tidy")
+        answers(.Delete, "/channels/5", r#"{"id":"5"}"#)
+        ChannelId.new(5).delete("old")?
+        was_sent(2, "DELETE /channels/5", r#""#, "old")
+        answers(.Put, "/channels/5/permissions/3", "")
+        ChannelId.new(5).permit(RoleId.new(3), [.ViewChannel], [.SendMessages], "quiet")?
+        was_sent(3, "PUT /channels/5/permissions/3", r#"{"allow":"1024","deny":"2048","type":0}"#, "quiet")
+        answers(.Delete, "/channels/5/permissions/7", "")
+        ChannelId.new(5).reset_permissions(UserId.new(7))?
+        was_sent(4, "DELETE /channels/5/permissions/7", r#""#)
+        answers(.Get, "/channels/5/permissions/member/7", r#"{"permissions":"1024"}"#)
+        let _ = ChannelId.new(5).permissions_of(UserId.new(7))?
+        was_sent(5, "GET /channels/5/permissions/member/7", r#""#)
+        answers(.Post, "/channels/5/invites", r#"{"code":"abc"}"#)
+        let _ = ChannelId.new(5).create_invite(max_uses: 1, unique: true, reason: "guest")?
+        was_sent(6, "POST /channels/5/invites", r#"{"max_age":86400,"max_uses":1,"temporary":false,"unique":true}"#, "guest")
+        answers(.Get, "/channels/5/invites", r#"[{"code":"abc"}]"#)
+        let _ = ChannelId.new(5).invites()?
+        was_sent(7, "GET /channels/5/invites", r#""#)
+        answers(.Post, "/channels/5/followers", r#"{"channel_id":"5","webhook_id":"4"}"#)
+        let _ = ChannelId.new(5).follow(ChannelId.new(6))?
+        was_sent(8, "POST /channels/5/followers", r#"{"webhook_channel_id":"6"}"#)
+        answers(.Put, "/channels/5/voice-status", "")
+        ChannelId.new(5).set_voice_status("Chess")?
+        was_sent(9, "PUT /channels/5/voice-status", r#"{"status":"Chess"}"#)
+        answers(.Post, "/channels/5/send-soundboard-sound", "")
+        ChannelId.new(5).play_sound(SoundId.new(12))?
+        was_sent(10, "POST /channels/5/send-soundboard-sound", r#"{"sound_id":"12"}"#)
+        answers(.Post, "/stage-instances", r#"{"id":"19","guild_id":"1","channel_id":"5"}"#)
+        let _ = ChannelId.new(5).open_stage("Talk", notify_everyone: true)?
+        was_sent(11, "POST /stage-instances", r#"{"channel_id":"5","topic":"Talk","send_start_notification":true}"#)
+        answers(.Get, "/stage-instances/5", r#"{"id":"19","guild_id":"1","channel_id":"5"}"#)
+        let _ = ChannelId.new(5).stage()?
+        was_sent(12, "GET /stage-instances/5", r#""#)
+        answers(.Patch, "/stage-instances/5", r#"{"id":"19","guild_id":"1","channel_id":"5"}"#)
+        let _ = ChannelId.new(5).set_stage_topic("Later")?
+        was_sent(13, "PATCH /stage-instances/5", r#"{"topic":"Later"}"#)
+        answers(.Delete, "/stage-instances/5", "")
+        ChannelId.new(5).close_stage()?
+        was_sent(14, "DELETE /stage-instances/5", r#""#)
+        answers(.Post, "/channels/5/threads", r#"{"id":"5"}"#)
+        let _ = ChannelId.new(5).start_thread("Talk", private: true, invitable: .Some(false))?
+        was_sent(15, "POST /channels/5/threads", r#"{"name":"Talk","type":12,"invitable":false}"#)
+        answers(.Post, "/channels/5/messages/9/threads", r#"{"id":"5"}"#)
+        let _ = ChannelId.new(5).start_thread_from(MessageId.new(9), "Talk")?
+        was_sent(16, "POST /channels/5/messages/9/threads", r#"{"name":"Talk"}"#)
+        answers(.Post, "/channels/5/threads", r#"{"id":"5"}"#)
+        let _ = ChannelId.new(5).create_post("Help", "hi", tags: [TagId.new(20)])?
+        was_sent(17, "POST /channels/5/threads", r#"{"name":"Help","message":{"content":"hi","allowed_mentions":{"parse":["users"],"replied_user":true}},"applied_tags":["20"]}"#)
+        answers(.Put, "/channels/5/thread-members/@me", "")
+        ChannelId.new(5).join_thread()?
+        was_sent(18, "PUT /channels/5/thread-members/@me", r#""#)
+        answers(.Delete, "/channels/5/thread-members/@me", "")
+        ChannelId.new(5).leave_thread()?
+        was_sent(19, "DELETE /channels/5/thread-members/@me", r#""#)
+        answers(.Put, "/channels/5/thread-members/7", "")
+        ChannelId.new(5).add_to_thread(UserId.new(7))?
+        was_sent(20, "PUT /channels/5/thread-members/7", r#""#)
+        answers(.Delete, "/channels/5/thread-members/7", "")
+        ChannelId.new(5).remove_from_thread(UserId.new(7))?
+        was_sent(21, "DELETE /channels/5/thread-members/7", r#""#)
+        answers(.Get, "/channels/5/thread-members/7", r#"{"user_id":"7"}"#)
+        let _ = ChannelId.new(5).thread_member(UserId.new(7))?
+        was_sent(22, "GET /channels/5/thread-members/7?with_member=true", r#""#)
+        answers(.Get, "/channels/5/thread-members", r#"[{"user_id":"7"}]"#)
+        let _ = ChannelId.new(5).thread_members()?
+        was_sent(23, "GET /channels/5/thread-members?with_member=true&limit=100", r#""#)
+        answers(.Get, "/channels/5/threads/archived/public", r#"{"threads":[{"id":"5"}],"has_more":false}"#)
+        let _ = ChannelId.new(5).archived_threads()?
+        was_sent(24, "GET /channels/5/threads/archived/public?limit=50", r#""#)
+        answers(.Get, "/channels/5/threads/archived/private", r#"{}"#)
+        let _ = ChannelId.new(5).private_archived_threads()?
+        was_sent(25, "GET /channels/5/threads/archived/private?limit=50", r#""#)
+        answers(.Get, "/channels/5/users/@me/threads/archived/private", r#"{}"#)
+        let _ = ChannelId.new(5).joined_archived_threads()?
+        was_sent(26, "GET /channels/5/users/@me/threads/archived/private?limit=50", r#""#)
+        answers(.Get, "/guilds/1/threads/active", r#"{}"#)
+        let _ = GuildId.new(1).active_threads()?
+        was_sent(27, "GET /guilds/1/threads/active", r#""#)
+    }
+}
+
+test "functions about servers ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/guilds/1", r#"{"id":"1"}"#)
+        let _ = GuildId.new(1).fetch()?
+        was_sent(0, "GET /guilds/1?with_counts=true", r#""#)
+        answers(.Get, "/guilds/1/preview", r#"{"id":"1"}"#)
+        let _ = GuildId.new(1).preview()?
+        was_sent(1, "GET /guilds/1/preview", r#""#)
+        answers(.Patch, "/guilds/1", r#"{"id":"1"}"#)
+        let _ = GuildId.new(1).edit(name: .Set("New"), afk_channel_id: .Clear, reason: "x")?
+        was_sent(2, "PATCH /guilds/1", r#"{"name":"New","afk_channel_id":null}"#, "x")
+        answers(.Delete, "/users/@me/guilds/1", "")
+        GuildId.new(1).leave()?
+        was_sent(3, "DELETE /users/@me/guilds/1", r#""#)
+        answers(.Get, "/guilds/1/channels", r#"[{"id":"5"}]"#)
+        let _ = GuildId.new(1).channels()?
+        was_sent(4, "GET /guilds/1/channels", r#""#)
+        answers(.Post, "/guilds/1/channels", r#"{"id":"5"}"#)
+        let _ = GuildId.new(1).create_channel(name: "talk", topic: .Some("hi"), reason: "x")?
+        was_sent(5, "POST /guilds/1/channels", r#"{"name":"talk","type":0,"topic":"hi","nsfw":false}"#, "x")
+        answers(.Patch, "/guilds/1/channels", "")
+        GuildId.new(1).move_channels([ChannelMove { id: ChannelId.new(5), position: .Some(2), parent_id: .Clear }])?
+        was_sent(6, "PATCH /guilds/1/channels", r#"[{"id":"5","position":2,"parent_id":null}]"#)
+        answers(.Get, "/guilds/1/invites", r#"[{"code":"abc"}]"#)
+        let _ = GuildId.new(1).invites()?
+        was_sent(7, "GET /guilds/1/invites", r#""#)
+        answers(.Get, "/guilds/1/webhooks", r#"[{"id":"4","token":"tok"}]"#)
+        let _ = GuildId.new(1).webhooks()?
+        was_sent(8, "GET /guilds/1/webhooks", r#""#)
+        answers(.Get, "/guilds/1/integrations", r#"[{"id":"21"}]"#)
+        let _ = GuildId.new(1).integrations()?
+        was_sent(9, "GET /guilds/1/integrations", r#""#)
+        answers(.Delete, "/guilds/1/integrations/21", "")
+        GuildId.new(1).delete_integration(IntegrationId.new(21))?
+        was_sent(10, "DELETE /guilds/1/integrations/21", r#""#)
+        answers(.Get, "/guilds/1/regions", r#"[{"id":"brazil"}]"#)
+        let _ = GuildId.new(1).voice_regions()?
+        was_sent(11, "GET /guilds/1/regions", r#""#)
+        answers(.Get, "/guilds/1/vanity-url", r#"{"code":"x","uses":3}"#)
+        let _ = GuildId.new(1).vanity()?
+        was_sent(12, "GET /guilds/1/vanity-url", r#""#)
+        answers(.Get, "/guilds/1/widget", r#"{"enabled":true}"#)
+        let _ = GuildId.new(1).widget()?
+        was_sent(13, "GET /guilds/1/widget", r#""#)
+        answers(.Patch, "/guilds/1/widget", r#"{"enabled":true}"#)
+        let _ = GuildId.new(1).edit_widget(WidgetSettings { enabled: true })?
+        was_sent(14, "PATCH /guilds/1/widget", r#""enabled":true"#)
+        answers(.Get, "/guilds/1/welcome-screen", r#"{}"#)
+        let _ = GuildId.new(1).welcome_screen()?
+        was_sent(15, "GET /guilds/1/welcome-screen", r#""#)
+        answers(.Patch, "/guilds/1/welcome-screen", r#"{}"#)
+        let _ = GuildId.new(1).edit_welcome_screen(enabled: .Set(true))?
+        was_sent(16, "PATCH /guilds/1/welcome-screen", r#"{"enabled":true}"#)
+        answers(.Get, "/guilds/1/onboarding", r#"{"guild_id":"1"}"#)
+        let _ = GuildId.new(1).onboarding()?
+        was_sent(17, "GET /guilds/1/onboarding", r#""#)
+        answers(.Put, "/guilds/1/onboarding", r#"{"guild_id":"1"}"#)
+        let _ = GuildId.new(1).edit_onboarding(enabled: .Set(false))?
+        was_sent(18, "PUT /guilds/1/onboarding", r#"{"enabled":false}"#)
+        answers(.Put, "/guilds/1/incident-actions", r#"{}"#)
+        let _ = GuildId.new(1).edit_incidents(invites_disabled_until: .Clear)?
+        was_sent(19, "PUT /guilds/1/incident-actions", r#"{"invites_disabled_until":null}"#)
+        answers(.Get, "/guilds/1/prune", r#"{"pruned":4}"#)
+        let _ = GuildId.new(1).prune_count(days: 30)?
+        was_sent(20, "GET /guilds/1/prune?days=30", r#""#)
+        answers(.Post, "/guilds/1/prune", r#"{"pruned":4}"#)
+        let _ = GuildId.new(1).prune(days: 30, reason: "gone")?
+        was_sent(21, "POST /guilds/1/prune", r#"{"days":30,"compute_prune_count":true}"#, "gone")
+        answers(.Get, "/guilds/1/audit-logs", r#"{}"#)
+        let _ = GuildId.new(1).audit_log(action: .Some(.MemberBan))?
+        was_sent(22, "GET /guilds/1/audit-logs?limit=50&action_type=22", r#""#)
+        answers(.Get, "/guilds/1/templates", r#"[{"code":"abc"}]"#)
+        let _ = GuildId.new(1).templates()?
+        was_sent(23, "GET /guilds/1/templates", r#""#)
+        answers(.Post, "/guilds/1/templates", r#"{"code":"abc"}"#)
+        let _ = GuildId.new(1).create_template("Base")?
+        was_sent(24, "POST /guilds/1/templates", r#"{"name":"Base"}"#)
+        answers(.Put, "/guilds/1/templates/abc", r#"{"code":"abc"}"#)
+        let _ = GuildId.new(1).sync_template("abc")?
+        was_sent(25, "PUT /guilds/1/templates/abc", r#""#)
+        answers(.Patch, "/guilds/1/templates/abc", r#"{"code":"abc"}"#)
+        let _ = GuildId.new(1).edit_template("abc", description: .Clear)?
+        was_sent(26, "PATCH /guilds/1/templates/abc", r#"{"description":null}"#)
+        answers(.Delete, "/guilds/1/templates/abc", r#"{"code":"abc"}"#)
+        GuildId.new(1).delete_template("abc")?
+        was_sent(27, "DELETE /guilds/1/templates/abc", r#""#)
+        answers(.Get, "/guilds/templates/abc", r#"{"code":"abc"}"#)
+        let _ = template("https://discord.new/abc")?
+        was_sent(28, "GET /guilds/templates/abc", r#""#)
+    }
+}
+
+test "functions about members ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        let _ = GuildId.new(1).member(UserId.new(7))?
+        was_sent(0, "GET /guilds/1/members/7", r#""#)
+        answers(.Get, "/guilds/1/members", r#"[{"user":{"id":"7"}}]"#)
+        let _ = GuildId.new(1).members(limit: 5, after: .Some(UserId.new(7)))?
+        was_sent(1, "GET /guilds/1/members?limit=5&after=7", r#""#)
+        answers(.Get, "/guilds/1/members/search", r#"[{"user":{"id":"7"}}]"#)
+        let _ = GuildId.new(1).search_members("ana", 3)?
+        was_sent(2, "GET /guilds/1/members/search?query=ana&limit=3", r#""#)
+        answers(.Get, "/guilds/1/permissions/role/3", r#"{"permissions":"8"}"#)
+        let _ = GuildId.new(1).permissions_of(RoleId.new(3))?
+        was_sent(3, "GET /guilds/1/permissions/role/3", r#""#)
+        answers(.Patch, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        GuildId.new(1).rename_member(UserId.new(7), "Ana", "asked")?
+        was_sent(4, "PATCH /guilds/1/members/7", r#"{"nick":"Ana"}"#, "asked")
+        answers(.Patch, "/guilds/1/members/@me", r#"{"user":{"id":"7"}}"#)
+        let _ = GuildId.new(1).edit_me(nick: .Clear)?
+        was_sent(5, "PATCH /guilds/1/members/@me", r#"{"nick":null}"#)
+        answers(.Patch, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        GuildId.new(1).timeout(UserId.new(7), std.time.seconds(600), "calm")?
+        was_sent(6, "PATCH /guilds/1/members/7", r#""communication_disabled_until":""#, "calm")
+        answers(.Patch, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        GuildId.new(1).end_timeout(UserId.new(7))?
+        was_sent(7, "PATCH /guilds/1/members/7", r#"{"communication_disabled_until":null}"#)
+        answers(.Patch, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        GuildId.new(1).move_to_voice(UserId.new(7), ChannelId.new(5))?
+        was_sent(8, "PATCH /guilds/1/members/7", r#"{"channel_id":"5"}"#)
+        answers(.Patch, "/guilds/1/members/7", r#"{"user":{"id":"7"}}"#)
+        GuildId.new(1).disconnect(UserId.new(7))?
+        was_sent(9, "PATCH /guilds/1/members/7", r#"{"channel_id":null}"#)
+        answers(.Put, "/guilds/1/members/7/roles/3", "")
+        GuildId.new(1).add_role(UserId.new(7), RoleId.new(3), "won")?
+        was_sent(10, "PUT /guilds/1/members/7/roles/3", r#""#, "won")
+        answers(.Delete, "/guilds/1/members/7/roles/3", "")
+        GuildId.new(1).remove_role(UserId.new(7), RoleId.new(3))?
+        was_sent(11, "DELETE /guilds/1/members/7/roles/3", r#""#)
+        answers(.Delete, "/guilds/1/members/7", "")
+        GuildId.new(1).kick(UserId.new(7), "spam")?
+        was_sent(12, "DELETE /guilds/1/members/7", r#""#, "spam")
+        answers(.Put, "/guilds/1/bans/7", "")
+        GuildId.new(1).ban(UserId.new(7), reason: "spam", delete_hours: 24)?
+        was_sent(13, "PUT /guilds/1/bans/7", r#"{"delete_message_seconds":86400}"#, "spam")
+        answers(.Post, "/guilds/1/bulk-ban", r#"{"banned_users":["7"]}"#)
+        let _ = GuildId.new(1).ban_many([UserId.new(7)])?
+        was_sent(14, "POST /guilds/1/bulk-ban", r#"{"user_ids":["7"],"delete_message_seconds":0}"#)
+        answers(.Delete, "/guilds/1/bans/7", "")
+        GuildId.new(1).unban(UserId.new(7))?
+        was_sent(15, "DELETE /guilds/1/bans/7", r#""#)
+        answers(.Get, "/guilds/1/bans", r#"[{"user":{"id":"7"}}]"#)
+        let _ = GuildId.new(1).bans(limit: 2)?
+        was_sent(16, "GET /guilds/1/bans?limit=2", r#""#)
+        answers(.Get, "/guilds/1/bans/7", r#"{"user":{"id":"7"}}"#)
+        let _ = GuildId.new(1).ban_of(UserId.new(7))?
+        was_sent(17, "GET /guilds/1/bans/7", r#""#)
+        answers(.Get, "/guilds/1/voice-states/7", r#"{"user_id":"7"}"#)
+        let _ = GuildId.new(1).voice_state(UserId.new(7))?
+        was_sent(18, "GET /guilds/1/voice-states/7", r#""#)
+        answers(.Get, "/guilds/1/voice-states/@me", r#"{"user_id":"7"}"#)
+        let _ = GuildId.new(1).my_voice_state()?
+        was_sent(19, "GET /guilds/1/voice-states/@me", r#""#)
+        answers(.Patch, "/guilds/1/voice-states/@me", "")
+        GuildId.new(1).edit_my_voice_state(suppress: .Set(false))?
+        was_sent(20, "PATCH /guilds/1/voice-states/@me", r#"{"suppress":false}"#)
+        answers(.Patch, "/guilds/1/voice-states/7", "")
+        GuildId.new(1).edit_voice_state(UserId.new(7), suppress: .Set(true))?
+        was_sent(21, "PATCH /guilds/1/voice-states/7", r#"{"suppress":true}"#)
+        answers(.Get, "/guilds/1/roles", r#"[{"id":"3"}]"#)
+        let _ = GuildId.new(1).roles()?
+        was_sent(22, "GET /guilds/1/roles", r#""#)
+        answers(.Get, "/guilds/1/roles/3", r#"{"id":"3"}"#)
+        let _ = GuildId.new(1).role(RoleId.new(3))?
+        was_sent(23, "GET /guilds/1/roles/3", r#""#)
+        answers(.Get, "/guilds/1/roles/member-counts", r#"{"3":5}"#)
+        let _ = GuildId.new(1).role_member_counts()?
+        was_sent(24, "GET /guilds/1/roles/member-counts", r#""#)
+        answers(.Post, "/guilds/1/roles", r#"{"id":"3"}"#)
+        let _ = GuildId.new(1).create_role(name: "Mods", permissions: .Some(Permissions.of([.KickMembers])), reason: "x")?
+        was_sent(25, "POST /guilds/1/roles", r#"{"name":"Mods","permissions":"2","hoist":false,"mentionable":false}"#, "x")
+        answers(.Patch, "/guilds/1/roles/3", r#"{"id":"3"}"#)
+        let _ = GuildId.new(1).edit_role(RoleId.new(3), color: .Set(255))?
+        was_sent(26, "PATCH /guilds/1/roles/3", r#"{"color":255}"#)
+        answers(.Delete, "/guilds/1/roles/3", "")
+        GuildId.new(1).delete_role(RoleId.new(3))?
+        was_sent(27, "DELETE /guilds/1/roles/3", r#""#)
+        answers(.Patch, "/guilds/1/roles", r#"[{"id":"3"}]"#)
+        let _ = GuildId.new(1).move_roles([RoleMove { id: RoleId.new(3), position: 1 }])?
+        was_sent(28, "PATCH /guilds/1/roles", r#"[{"id":"3","position":1}]"#)
+    }
+}
+
+test "functions about emojis and sounds ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/guilds/1/emojis", r#"[{"id":"6","name":"x"}]"#)
+        let _ = GuildId.new(1).emojis()?
+        was_sent(0, "GET /guilds/1/emojis", r#""#)
+        answers(.Get, "/guilds/1/emojis/6", r#"{"id":"6","name":"x"}"#)
+        let _ = GuildId.new(1).emoji(EmojiId.new(6))?
+        was_sent(1, "GET /guilds/1/emojis/6", r#""#)
+        answers(.Post, "/guilds/1/emojis", r#"{"id":"6","name":"x"}"#)
+        let _ = GuildId.new(1).create_emoji("wave", png_test()?)?
+        was_sent(2, "POST /guilds/1/emojis", r#"{"name":"wave","image":"data:image/png;base64,"#)
+        answers(.Patch, "/guilds/1/emojis/6", r#"{"id":"6","name":"x"}"#)
+        let _ = GuildId.new(1).edit_emoji(EmojiId.new(6), name: .Set("bye"))?
+        was_sent(3, "PATCH /guilds/1/emojis/6", r#"{"name":"bye"}"#)
+        answers(.Delete, "/guilds/1/emojis/6", "")
+        GuildId.new(1).delete_emoji(EmojiId.new(6), "old")?
+        was_sent(4, "DELETE /guilds/1/emojis/6", r#""#, "old")
+        answers(.Get, "/guilds/1/stickers", r#"[{"id":"8"}]"#)
+        let _ = GuildId.new(1).stickers()?
+        was_sent(5, "GET /guilds/1/stickers", r#""#)
+        answers(.Get, "/guilds/1/stickers/8", r#"{"id":"8"}"#)
+        let _ = GuildId.new(1).sticker(StickerId.new(8))?
+        was_sent(6, "GET /guilds/1/stickers/8", r#""#)
+        answers(.Get, "/stickers/8", r#"{"id":"8"}"#)
+        let _ = StickerId.new(8).fetch()?
+        was_sent(7, "GET /stickers/8", r#""#)
+        answers(.Get, "/sticker-packs", r#"{"sticker_packs":[{"id":"22"}]}"#)
+        let _ = sticker_packs()?
+        was_sent(8, "GET /sticker-packs", r#""#)
+        answers(.Get, "/sticker-packs/22", r#"{"id":"22"}"#)
+        let _ = PackId.new(22).fetch()?
+        was_sent(9, "GET /sticker-packs/22", r#""#)
+        answers(.Post, "/guilds/1/stickers", r#"{"id":"8"}"#)
+        let _ = GuildId.new(1).create_sticker("Hi", "wave", File.text("a.png", "x"), description: "Says hi")?
+        was_sent(10, "POST /guilds/1/stickers", r#"name="file"; filename="a.png""#)
+        answers(.Patch, "/guilds/1/stickers/8", r#"{"id":"8"}"#)
+        let _ = GuildId.new(1).edit_sticker(StickerId.new(8), tags: .Set("bye"))?
+        was_sent(11, "PATCH /guilds/1/stickers/8", r#"{"tags":"bye"}"#)
+        answers(.Delete, "/guilds/1/stickers/8", "")
+        GuildId.new(1).delete_sticker(StickerId.new(8))?
+        was_sent(12, "DELETE /guilds/1/stickers/8", r#""#)
+        answers(.Get, "/soundboard-default-sounds", r#"[{"sound_id":"12"}]"#)
+        let _ = default_sounds()?
+        was_sent(13, "GET /soundboard-default-sounds", r#""#)
+        answers(.Get, "/guilds/1/soundboard-sounds", r#"{"items":[{"sound_id":"12"}]}"#)
+        let _ = GuildId.new(1).sounds()?
+        was_sent(14, "GET /guilds/1/soundboard-sounds", r#""#)
+        answers(.Get, "/guilds/1/soundboard-sounds/12", r#"{"sound_id":"12"}"#)
+        let _ = GuildId.new(1).sound(SoundId.new(12))?
+        was_sent(15, "GET /guilds/1/soundboard-sounds/12", r#""#)
+        answers(.Post, "/guilds/1/soundboard-sounds", r#"{"sound_id":"12"}"#)
+        let _ = GuildId.new(1).create_sound("Boo", mp3_test()?, emoji: "👻")?
+        was_sent(16, "POST /guilds/1/soundboard-sounds", r#""emoji_name":"👻""#)
+        answers(.Patch, "/guilds/1/soundboard-sounds/12", r#"{"sound_id":"12"}"#)
+        let _ = GuildId.new(1).edit_sound(SoundId.new(12), name: .Set("Bu"))?
+        was_sent(17, "PATCH /guilds/1/soundboard-sounds/12", r#"{"name":"Bu"}"#)
+        answers(.Delete, "/guilds/1/soundboard-sounds/12", "")
+        GuildId.new(1).delete_sound(SoundId.new(12))?
+        was_sent(18, "DELETE /guilds/1/soundboard-sounds/12", r#""#)
+    }
+}
+
+test "functions about rules, schedules and webhooks ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/guilds/1/auto-moderation/rules", r#"[{"id":"14","guild_id":"1","trigger_type":1}]"#)
+        let _ = GuildId.new(1).rules()?
+        was_sent(0, "GET /guilds/1/auto-moderation/rules", r#""#)
+        answers(.Get, "/guilds/1/auto-moderation/rules/14", r#"{"id":"14","guild_id":"1","trigger_type":1}"#)
+        let _ = GuildId.new(1).rule(RuleId.new(14))?
+        was_sent(1, "GET /guilds/1/auto-moderation/rules/14", r#""#)
+        answers(.Post, "/guilds/1/auto-moderation/rules", r#"{"id":"14","guild_id":"1","trigger_type":1}"#)
+        let _ = GuildId.new(1).create_rule(name: "No spam", trigger_type: .Spam, actions: [block_message()])?
+        was_sent(2, "POST /guilds/1/auto-moderation/rules", r#"{"name":"No spam","event_type":1,"trigger_type":3,"#)
+        answers(.Patch, "/guilds/1/auto-moderation/rules/14", r#"{"id":"14","guild_id":"1","trigger_type":1}"#)
+        let _ = GuildId.new(1).edit_rule(RuleId.new(14), enabled: .Set(false))?
+        was_sent(3, "PATCH /guilds/1/auto-moderation/rules/14", r#"{"enabled":false}"#)
+        answers(.Delete, "/guilds/1/auto-moderation/rules/14", "")
+        GuildId.new(1).delete_rule(RuleId.new(14))?
+        was_sent(4, "DELETE /guilds/1/auto-moderation/rules/14", r#""#)
+        answers(.Get, "/guilds/1/scheduled-events", r#"[{"id":"13","guild_id":"1"}]"#)
+        let _ = GuildId.new(1).scheduled_events()?
+        was_sent(5, "GET /guilds/1/scheduled-events?with_user_count=true", r#""#)
+        answers(.Get, "/guilds/1/scheduled-events/13", r#"{"id":"13","guild_id":"1"}"#)
+        let _ = GuildId.new(1).scheduled_event(ScheduledEventId.new(13))?
+        was_sent(6, "GET /guilds/1/scheduled-events/13?with_user_count=true", r#""#)
+        answers(.Post, "/guilds/1/scheduled-events", r#"{"id":"13","guild_id":"1"}"#)
+        let _ = GuildId.new(1).schedule("Party", Time { at: std.time.Timestamp { ns: 1_798_761_600_000_000_000 } }, .Elsewhere { location: "Park", ends: Time { at: std.time.Timestamp { ns: 1_798_761_600_000_000_000 } } }, description: "Bring cake")?
+        was_sent(7, "POST /guilds/1/scheduled-events", r#""entity_type":3,"#)
+        answers(.Patch, "/guilds/1/scheduled-events/13", r#"{"id":"13","guild_id":"1"}"#)
+        let _ = GuildId.new(1).edit_scheduled_event(ScheduledEventId.new(13), status: .Set(.Completed))?
+        was_sent(8, "PATCH /guilds/1/scheduled-events/13", r#"{"status":3}"#)
+        answers(.Delete, "/guilds/1/scheduled-events/13", "")
+        GuildId.new(1).delete_scheduled_event(ScheduledEventId.new(13))?
+        was_sent(9, "DELETE /guilds/1/scheduled-events/13", r#""#)
+        answers(.Get, "/guilds/1/scheduled-events/13/users", r#"[{"guild_scheduled_event_id":"13","user":{"id":"7"}}]"#)
+        let _ = GuildId.new(1).attendees(ScheduledEventId.new(13))?
+        was_sent(10, "GET /guilds/1/scheduled-events/13/users?limit=100&with_member=true", r#""#)
+        answers(.Post, "/channels/5/webhooks", r#"{"id":"4","token":"tok"}"#)
+        let _ = ChannelId.new(5).create_webhook("News", reason: "x")?
+        was_sent(11, "POST /channels/5/webhooks", r#"{"name":"News"}"#, "x")
+        answers(.Get, "/channels/5/webhooks", r#"[{"id":"4","token":"tok"}]"#)
+        let _ = ChannelId.new(5).webhooks()?
+        was_sent(12, "GET /channels/5/webhooks", r#""#)
+        answers(.Get, "/webhooks/4", r#"{"id":"4","token":"tok"}"#)
+        let _ = WebhookId.new(4).fetch()?
+        was_sent(13, "GET /webhooks/4", r#""#)
+        answers(.Patch, "/webhooks/4", r#"{"id":"4","token":"tok"}"#)
+        let _ = WebhookId.new(4).edit(channel_id: .Set(ChannelId.new(5)))?
+        was_sent(14, "PATCH /webhooks/4", r#"{"channel_id":"5"}"#)
+        answers(.Delete, "/webhooks/4", "")
+        WebhookId.new(4).delete()?
+        was_sent(15, "DELETE /webhooks/4", r#""#)
+        answers(.Post, "/webhooks/4/tok", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = Webhook { id: WebhookId.new(4), token: .Some("tok") }.send("hi", username: "News", thread: .Some(ChannelId.new(5)))?
+        was_sent(16, "POST /webhooks/4/tok?wait=true&with_components=true&thread_id=5", r#""username":"News"}"#)
+        answers(.Get, "/webhooks/4/tok/messages/9", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = Webhook { id: WebhookId.new(4), token: .Some("tok") }.message(MessageId.new(9))?
+        was_sent(17, "GET /webhooks/4/tok/messages/9", r#""#)
+        answers(.Patch, "/webhooks/4/tok/messages/9", r#"{"id":"9","channel_id":"5","author":{"id":"1"},"content":"hi"}"#)
+        let _ = Webhook { id: WebhookId.new(4), token: .Some("tok") }.edit_message(MessageId.new(9), "new")?
+        was_sent(18, "PATCH /webhooks/4/tok/messages/9?with_components=true", r#""content":"new""#)
+        answers(.Delete, "/webhooks/4/tok/messages/9", "")
+        Webhook { id: WebhookId.new(4), token: .Some("tok") }.delete_message(MessageId.new(9))?
+        was_sent(19, "DELETE /webhooks/4/tok/messages/9", r#""#)
+        answers(.Get, "/webhooks/4/tok", r#"{"id":"4","token":"tok"}"#)
+        let _ = Webhook { id: WebhookId.new(4), token: .Some("tok") }.fetch()?
+        was_sent(20, "GET /webhooks/4/tok", r#""#)
+        answers(.Patch, "/webhooks/4/tok", r#"{"id":"4","token":"tok"}"#)
+        let _ = Webhook { id: WebhookId.new(4), token: .Some("tok") }.edit(name: .Set("Old"))?
+        was_sent(21, "PATCH /webhooks/4/tok", r#"{"name":"Old"}"#)
+        answers(.Delete, "/webhooks/4/tok", "")
+        Webhook { id: WebhookId.new(4), token: .Some("tok") }.delete()?
+        was_sent(22, "DELETE /webhooks/4/tok", r#""#)
+    }
+}
+
+test "functions about people, invites and the app ask Discord for the right thing" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/users/7", r#"{"id":"7"}"#)
+        let _ = UserId.new(7).fetch()?
+        was_sent(0, "GET /users/7", r#""#)
+        answers(.Post, "/users/@me/channels", r#"{"id":"5"}"#)
+        let _ = UserId.new(7).open_direct()?
+        was_sent(1, "POST /users/@me/channels", r#"{"recipient_id":"7"}"#)
+        answers(.Get, "/users/@me", r#"{"id":"7"}"#)
+        let _ = me()?
+        was_sent(2, "GET /users/@me", r#""#)
+        answers(.Patch, "/users/@me", r#"{"id":"7"}"#)
+        let _ = edit_me(username: .Set("Bot"), avatar: .Clear)?
+        was_sent(3, "PATCH /users/@me", r#"{"username":"Bot","avatar":null}"#)
+        answers(.Get, "/users/@me/guilds", r#"[{"id":"1"}]"#)
+        let _ = my_guilds(limit: 2)?
+        was_sent(4, "GET /users/@me/guilds?limit=2&with_counts=true", r#""#)
+        answers(.Get, "/voice/regions", r#"[{"id":"brazil"}]"#)
+        let _ = voice_regions()?
+        was_sent(5, "GET /voice/regions", r#""#)
+        answers(.Get, "/invites/abc", r#"{"code":"abc"}"#)
+        let _ = invite("https://discord.gg/abc?event=1")?
+        was_sent(6, "GET /invites/abc?with_counts=true", r#""#)
+        answers(.Delete, "/invites/abc", r#"{"code":"abc"}"#)
+        delete_invite("abc", "old")?
+        was_sent(7, "DELETE /invites/abc", r#""#, "old")
+        answers(.Post, "/invites/abc/target-users/bulk-add", "")
+        add_invite_guests("abc", [UserId.new(7)])?
+        was_sent(8, "POST /invites/abc/target-users/bulk-add", r#"{"user_ids":["7"]}"#)
+        answers(.Post, "/invites/abc/target-users/bulk-delete", "")
+        remove_invite_guests("abc", [UserId.new(7)])?
+        was_sent(9, "POST /invites/abc/target-users/bulk-delete", r#"{"user_ids":["7"]}"#)
+        answers(.Put, "/invites/abc/target-users", "")
+        set_invite_guests("abc", [UserId.new(7)])?
+        was_sent(10, "PUT /invites/abc/target-users", r#"name="target_users_file"; filename="users.csv""#)
+        answers(.Get, "/invites/abc/target-users", "user_id\n7")
+        let _ = invite_guests("abc")?
+        was_sent(11, "GET /invites/abc/target-users", r#""#)
+        answers(.Get, "/invites/abc/target-users/job-status", r#"{"status":2}"#)
+        let _ = invite_guests_job("abc")?
+        was_sent(12, "GET /invites/abc/target-users/job-status", r#""#)
+        answers(.Get, "/applications/@me", r#"{"id":"2"}"#)
+        let _ = application()?
+        was_sent(13, "GET /applications/@me", r#""#)
+        answers(.Patch, "/applications/@me", r#"{"id":"2"}"#)
+        let _ = edit_application(description: .Set("Hi"))?
+        was_sent(14, "PATCH /applications/@me", r#"{"description":"Hi"}"#)
+        answers(.Get, "/applications/2/emojis", r#"{"items":[{"id":"6","name":"x"}]}"#)
+        let _ = ApplicationId.new(2).emojis()?
+        was_sent(15, "GET /applications/2/emojis", r#""#)
+        answers(.Get, "/applications/2/emojis/6", r#"{"id":"6","name":"x"}"#)
+        let _ = ApplicationId.new(2).emoji(EmojiId.new(6))?
+        was_sent(16, "GET /applications/2/emojis/6", r#""#)
+        answers(.Post, "/applications/2/emojis", r#"{"id":"6","name":"x"}"#)
+        let _ = ApplicationId.new(2).create_emoji("wave", png_test()?)?
+        was_sent(17, "POST /applications/2/emojis", r#"{"name":"wave","image":"data:image/png;base64,"#)
+        answers(.Patch, "/applications/2/emojis/6", r#"{"id":"6","name":"x"}"#)
+        let _ = ApplicationId.new(2).rename_emoji(EmojiId.new(6), "bye")?
+        was_sent(18, "PATCH /applications/2/emojis/6", r#"{"name":"bye"}"#)
+        answers(.Delete, "/applications/2/emojis/6", "")
+        ApplicationId.new(2).delete_emoji(EmojiId.new(6))?
+        was_sent(19, "DELETE /applications/2/emojis/6", r#""#)
+        answers(.Get, "/applications/2/skus", r#"[{"id":"16","type":5,"application_id":"2"}]"#)
+        let _ = ApplicationId.new(2).skus()?
+        was_sent(20, "GET /applications/2/skus", r#""#)
+        answers(.Get, "/applications/2/entitlements", r#"[{"id":"15","sku_id":"16","application_id":"2"}]"#)
+        let _ = ApplicationId.new(2).entitlements(user: .Some(UserId.new(7)), skus: [SkuId.new(16)], skip_ended: true)?
+        was_sent(21, "GET /applications/2/entitlements?limit=100&sku_ids=16&exclude_ended=true&user_id=7", r#""#)
+        answers(.Get, "/applications/2/entitlements/15", r#"{"id":"15","sku_id":"16","application_id":"2"}"#)
+        let _ = ApplicationId.new(2).entitlement(EntitlementId.new(15))?
+        was_sent(22, "GET /applications/2/entitlements/15", r#""#)
+        answers(.Post, "/applications/2/entitlements", r#"{"id":"15","sku_id":"16","application_id":"2"}"#)
+        let _ = ApplicationId.new(2).grant_test(SkuId.new(16), UserId.new(7))?
+        was_sent(23, "POST /applications/2/entitlements", r#"{"sku_id":"16","owner_id":"7","owner_type":2}"#)
+        answers(.Post, "/applications/2/entitlements", r#"{"id":"15","sku_id":"16","application_id":"2"}"#)
+        let _ = ApplicationId.new(2).grant_test_guild(SkuId.new(16), GuildId.new(1))?
+        was_sent(24, "POST /applications/2/entitlements", r#"{"sku_id":"16","owner_id":"1","owner_type":1}"#)
+        answers(.Delete, "/applications/2/entitlements/15", "")
+        ApplicationId.new(2).remove_test(EntitlementId.new(15))?
+        was_sent(25, "DELETE /applications/2/entitlements/15", r#""#)
+        answers(.Get, "/skus/16/subscriptions", r#"[{"id":"17","user_id":"7"}]"#)
+        let _ = SkuId.new(16).subscriptions()?
+        was_sent(26, "GET /skus/16/subscriptions?limit=50", r#""#)
+        answers(.Get, "/skus/16/subscriptions/17", r#"{"id":"17","user_id":"7"}"#)
+        let _ = SkuId.new(16).subscription(SubscriptionId.new(17))?
+        was_sent(27, "GET /skus/16/subscriptions/17", r#""#)
+        answers(.Get, "/applications/2/commands", r#"[{"id":"18"}]"#)
+        let _ = ApplicationId.new(2).commands()?
+        was_sent(28, "GET /applications/2/commands", r#""#)
+        answers(.Get, "/applications/2/guilds/1/commands/18", r#"{"id":"18"}"#)
+        let _ = ApplicationId.new(2).command(CommandId.new(18), .Some(GuildId.new(1)))?
+        was_sent(29, "GET /applications/2/guilds/1/commands/18", r#""#)
+        answers(.Delete, "/applications/2/commands/18", "")
+        ApplicationId.new(2).delete_command(CommandId.new(18))?
+        was_sent(30, "DELETE /applications/2/commands/18", r#""#)
+        answers(.Get, "/applications/2/guilds/1/commands/permissions", r#"[{"id":"18","application_id":"2","guild_id":"1"}]"#)
+        let _ = ApplicationId.new(2).commands_permissions(GuildId.new(1))?
+        was_sent(31, "GET /applications/2/guilds/1/commands/permissions", r#""#)
+        answers(.Get, "/applications/2/guilds/1/commands/18/permissions", r#"{"id":"18","application_id":"2","guild_id":"1"}"#)
+        let _ = ApplicationId.new(2).command_permissions(GuildId.new(1), CommandId.new(18))?
+        was_sent(32, "GET /applications/2/guilds/1/commands/18/permissions", r#""#)
+        answers(.Get, "/applications/2/role-connections/metadata", r#"[{"key":"wins","name":"Wins","description":"Games won","type":2}]"#)
+        let _ = ApplicationId.new(2).link_fields()?
+        was_sent(33, "GET /applications/2/role-connections/metadata", r#""#)
+        answers(.Put, "/applications/2/role-connections/metadata", r#"[]"#)
+        let _ = ApplicationId.new(2).set_link_fields([LinkField { key: "wins", name: "Wins", description: "Games won" }])?
+        was_sent(34, "PUT /applications/2/role-connections/metadata", r#"[{"key":"wins","name":"Wins","description":"Games won","type":2}]"#)
+        answers(.Get, "/applications/2/activity-instances/i-1", r#"{"application_id":"2","instance_id":"i-1"}"#)
+        let _ = ApplicationId.new(2).activity("i-1")?
+        was_sent(35, "GET /applications/2/activity-instances/i-1", r#""#)
+    }
+}

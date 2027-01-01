@@ -1,0 +1,98 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum CommandType { Slash, User, Message, EntryPoint, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct RegisteredCommand {
+    pub id: CommandId,
+    pub application_id: Option<ApplicationId> = .None,
+    pub guild_id: Option<GuildId> = .None,
+    pub r#type: CommandType = .Slash,
+    pub name: str = "",
+    pub description: str = "",
+    pub default_member_permissions: Option<Permissions> = .None,
+    pub nsfw: bool = false,
+    pub version: Option<Snowflake> = .None,
+}
+
+pub fn RegisteredCommand.mention(c: RegisteredCommand) -> str { c.id.mention(c.name) }
+
+pub fn ApplicationId.commands(
+    id: ApplicationId, guild: Option<GuildId> = .None,
+) -> Vec<RegisteredCommand> needs { Bot } fails { Error } { ask(Request.get(commands_path(id, guild)))? }
+
+pub fn ApplicationId.command(
+    id: ApplicationId, command: CommandId, guild: Option<GuildId> = .None,
+) -> RegisteredCommand needs { Bot } fails { Error } { ask(Request.get("${commands_path(id, guild)}/$command"))? }
+
+pub fn ApplicationId.delete_command(
+    id: ApplicationId, command: CommandId, guild: Option<GuildId> = .None,
+) needs { Bot } fails { Error } { tell(Request.delete("${commands_path(id, guild)}/$command"))? }
+
+pub fn ApplicationId.commands_permissions(id: ApplicationId, guild: GuildId) -> Vec<CommandPermissions> needs { Bot } fails { Error } {
+    ask(Request.get("/applications/$id/guilds/$guild/commands/permissions"))?
+}
+
+pub fn ApplicationId.command_permissions(
+    id: ApplicationId, guild: GuildId, command: CommandId,
+) -> Option<CommandPermissions> needs { Bot } fails { Error } {
+    if_found(try ask<CommandPermissions>(Request.get("/applications/$id/guilds/$guild/commands/$command/permissions")))?
+}
+
+@derive(Copy, Eq, Show, Numbered)
+@discordb.Numbered(first: 1)
+pub enum LinkKind {
+    NumberAtMost
+    NumberAtLeast
+    NumberIs
+    NumberIsNot
+    DateAtMost
+    DateAtLeast
+    FlagIs
+    FlagIsNot
+    Unknown(u64)
+}
+
+@derive(Eq, std.Json)
+pub struct LinkField {
+    pub key: str,
+    pub name: str,
+    pub description: str,
+    pub r#type: LinkKind = .NumberAtLeast,
+    @std.Json(omit_empty)
+    pub name_localizations: Map<str, str> = Map.new(),
+    @std.Json(omit_empty)
+    pub description_localizations: Map<str, str> = Map.new(),
+}
+
+pub fn ApplicationId.link_fields(id: ApplicationId) -> Vec<LinkField> needs { Bot } fails { Error } {
+    ask(Request.get("/applications/$id/role-connections/metadata"))?
+}
+
+pub fn ApplicationId.set_link_fields(id: ApplicationId, fields: Vec<LinkField>) -> Vec<LinkField> needs { Bot } fails { Error } {
+    if fields.len() > 5 { fail Error.Invalid("a linked role looks at up to 5 fields, and this list has ${fields.len()}") }
+    ask(Request.put("/applications/$id/role-connections/metadata", std.json.encode(fields)))?
+}
+
+@derive(Eq, std.Json)
+pub struct ActivityPlace {
+    pub id: str = "",
+    pub kind: str = "",
+    pub channel_id: Option<ChannelId> = .None,
+    pub guild_id: Option<GuildId> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct ActivityInstance {
+    pub application_id: ApplicationId,
+    pub instance_id: str,
+    pub launch_id: Option<Snowflake> = .None,
+    pub location: ActivityPlace = ActivityPlace {},
+    pub users: Vec<UserId> = [],
+}
+
+pub fn ApplicationId.activity(id: ApplicationId, instance: str) -> Option<ActivityInstance> needs { Bot } fails { Error } {
+    if_found(try ask<ActivityInstance>(Request.get("/applications/$id/activity-instances/$instance")))?
+}

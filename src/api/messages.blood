@@ -17,7 +17,7 @@ pub fn ChannelId.messages(id: ChannelId, page: MessagesPage = MessagesPage {}) -
 }
 
 pub fn ChannelId.edit_message<M: Sendable>(id: ChannelId, message: MessageId, what: M) -> Message needs { Bot } fails { Error } {
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     let r = Request.patch("/channels/$id/messages/$message", draft_json(draft, true))
     for f in draft.files { r.files.push(f.clone()) }
     ask(r)?

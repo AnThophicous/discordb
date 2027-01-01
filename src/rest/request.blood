@@ -41,6 +41,7 @@ pub struct Request {
     pub files: Vec<File> = [],
     pub why: str = "",
     priv form: Vec<(str, str)> = [],
+    priv file_field: str = "",
     priv repeat: Repeat = .IfUnseen,
     priv signed: bool = true,
 }
@@ -54,6 +55,12 @@ pub fn Request.delete(path: str) -> Request { Request { method: .Delete, path: p
 pub fn Request.because(move r: Request, why: str) -> Request { r.why = why.clone(); r }
 
 pub fn Request.with_file(move r: Request, move f: File) -> Request { r.files.push(move f); r }
+
+pub fn Request.with_file_as(move r: Request, field: str, move f: File) -> Request {
+    r.file_field = field.clone()
+    r.files.push(move f)
+    r
+}
 
 pub fn Request.with(move r: Request, name: str, value: str) -> Request {
     r.path.push(if r.path.contains("?") { "&" } else { "?" })

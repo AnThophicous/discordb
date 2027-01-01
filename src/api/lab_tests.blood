@@ -24,3 +24,16 @@ priv fn answers(method: http.Method, path: str, body: str) needs { http.ClientSt
 priv fn http_verb(m: http.Method) -> str {
     match m { .Post => "POST", .Patch => "PATCH", .Delete => "DELETE", .Put => "PUT", .Get => "GET", _ => "?" }
 }
+
+priv fn was_sent(index: u64, what: str, body: str, why: str = "") needs { http.ClientStubCtrl } {
+    let line = sent()[index].clone()
+    assert line == what
+    let text = sent_body(index)
+    if body.starts_with("{") && body.ends_with("}") || body.starts_with("[") { assert text == body } else { assert text.contains(body) }
+    let given = sent_reason(index)
+    if why.is_empty() { assert given.is_none() } else { assert given == .Some(why.clone()) }
+}
+
+priv fn png_test() -> Image fails { Error } { Image.new([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10])? }
+
+priv fn mp3_test() -> Image fails { Error } { Image.sound(std.bytes.of_str("ID3"))? }

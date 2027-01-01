@@ -53,19 +53,19 @@ pub fn Context.picked_channels(ctx: Context) -> Vec<Channel> {
 }
 
 pub fn Context.reply<M: Sendable>(ctx: Context, what: M) needs { Bot } fails { Error } {
-    send_answer(ctx, M.draft(what))?
+    send_answer(ctx, drafted(what)?)?
 }
 
 pub fn Context.whisper<M: Sendable>(ctx: Context, what: M) needs { Bot } fails { Error } {
-    send_answer(ctx, M.draft(what).private())?
+    send_answer(ctx, drafted(what)?.private())?
 }
 
 pub fn Context.edit<M: Sendable>(ctx: Context, what: M) needs { Bot } fails { Error } {
-    let _ = Bot.send(webhook_request(.Patch, "${webhook_path(ctx.ticket)}/messages/@original", M.draft(what), true))?
+    let _ = Bot.send(webhook_request(.Patch, "${webhook_path(ctx.ticket)}/messages/@original", drafted(what)?, true))?
 }
 
 pub fn Context.update<M: Sendable>(ctx: Context, what: M) needs { Bot } fails { Error } {
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     match Bot.way(ctx.ticket.id) {
         .First => first_answer(ctx, 7, draft_json(draft, true), draft.files, .Answered)?,
         _ => ctx.edit(draft)?,

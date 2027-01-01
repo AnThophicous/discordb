@@ -1,7 +1,7 @@
 namespace discordb
 
 pub fn ChannelId.send<M: Sendable>(id: ChannelId, what: M) -> Message needs { Bot } fails { Error } {
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     let r = Request.post("/channels/$id/messages", draft_json(draft))
     for f in draft.files { r.files.push(f.clone()) }
     Bot.send(r)?.read<Message>()?

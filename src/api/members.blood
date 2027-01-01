@@ -142,6 +142,10 @@ pub fn GuildId.voice_state(id: GuildId, user: UserId) -> Option<VoiceState> need
     if_found(try ask<VoiceState>(Request.get("/guilds/$id/voice-states/$user")))?
 }
 
+pub fn GuildId.my_voice_state(id: GuildId) -> Option<VoiceState> needs { Bot } fails { Error } {
+    if_found(try ask<VoiceState>(Request.get("/guilds/$id/voice-states/@me")))?
+}
+
 priv fn if_found<T: std.Clone>(got: Result<T, Error>) -> Option<T> fails { Error } {
     match got {
         .Ok(found) => .Some(found.clone()),

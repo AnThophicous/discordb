@@ -1,0 +1,53 @@
+namespace discordb
+
+@derive(std.Json)
+priv struct GuestsBody { user_ids: Vec<UserId> }
+
+@derive(Copy, Eq, Show, Numbered)
+pub enum GuestsState { NotStarted, Working, Done, Failed, Unknown(u64) }
+
+@derive(Eq, std.Json)
+pub struct GuestsJob {
+    pub status: GuestsState = .NotStarted,
+    pub total_users: u64 = 0,
+    pub processed_users: u64 = 0,
+    pub created_at: Option<Time> = .None,
+    pub completed_at: Option<Time> = .None,
+    pub error_message: Option<str> = .None,
+}
+
+priv const MOST_GUESTS: u64 = 1000
+
+priv fn change_guests(code: str, users: Vec<UserId>, how: str) needs { Bot } fails { Error } {
+    let at: u64 = 0
+    while at < users.len() {
+        let end = std.num.min(at + MOST_GUESTS, users.len())
+        let body = std.json.encode(GuestsBody { user_ids: users[at..end].to_vec() })
+        tell(Request.post("/invites/${invite_code(code)}/target-users/$how", body))?
+        at = end
+    }
+}
+
+pub fn invite_guests(code: str) -> Vec<UserId> needs { Bot } fails { Error } {
+    let out: Vec<UserId> = []
+    for line in Bot.send(Request.get("/invites/${invite_code(code)}/target-users"))?.text().lines() {
+        if line.trim().is_empty() || line.trim() == "user_id" { continue }
+        out.push(UserId.from_str(line.trim()) catch { std.Malformed { .. } => fail Error.Unexpected("`$line` isn't a user") })
+    }
+    out
+}
+
+pub fn add_invite_guests(code: str, users: Vec<UserId>) needs { Bot } fails { Error } { change_guests(code, users, "bulk-add")? }
+
+pub fn remove_invite_guests(code: str, users: Vec<UserId>) needs { Bot } fails { Error } { change_guests(code, users, "bulk-delete")? }
+
+pub fn set_invite_guests(code: str, users: Vec<UserId>) needs { Bot } fails { Error } {
+    let rows: Vec<str> = ["user_id"]
+    for u in users { rows.push("$u") }
+    let sheet = File.text("users.csv", std.text.join(rows, "\n"))
+    tell(Request.put("/invites/${invite_code(code)}/target-users").with_file_as("target_users_file", sheet))?
+}
+
+pub fn invite_guests_job(code: str) -> GuestsJob needs { Bot } fails { Error } {
+    ask(Request.get("/invites/${invite_code(code)}/target-users/job-status"))?
+}

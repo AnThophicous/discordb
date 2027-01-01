@@ -51,7 +51,7 @@ priv fn webhook_messages(w: Webhook) -> str fails { Error } {
 }
 
 pub fn Webhook.send<M: Sendable>(w: Webhook, what: M, who: As = As {}) -> Message needs { Bot } fails { Error } {
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     let body = draft_json(draft)
     let more = ""
     if !who.username.is_empty() { more.push(",\"username\":${std.json.encode(who.username)}") }
@@ -70,7 +70,7 @@ pub fn Webhook.message(w: Webhook, message: MessageId, thread: Option<ChannelId>
 pub fn Webhook.edit_message<M: Sendable>(
     w: Webhook, message: MessageId, what: M, thread: Option<ChannelId> = .None,
 ) -> Message needs { Bot } fails { Error } {
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     let r = Request.patch("${webhook_messages(w)?}/messages/$message", draft_json(draft, true)).with("with_components", "true")
     for f in draft.files { r.files.push(f.clone()) }
     ask(unsigned(only_if(r, "thread_id", thread)))?
@@ -78,4 +78,15 @@ pub fn Webhook.edit_message<M: Sendable>(
 
 pub fn Webhook.delete_message(w: Webhook, message: MessageId, thread: Option<ChannelId> = .None) needs { Bot } fails { Error } {
     tell(unsigned(only_if(Request.delete("${webhook_messages(w)?}/messages/$message"), "thread_id", thread)))?
+}
+
+pub fn Webhook.fetch(w: Webhook) -> Webhook needs { Bot } fails { Error } { ask(unsigned(Request.get(webhook_messages(w)?)))? }
+
+pub fn Webhook.edit(w: Webhook, move how: WebhookEdit) -> Webhook needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(unsigned(Request.patch(webhook_messages(w)?, std.json.encode(how)).because(why)))?
+}
+
+pub fn Webhook.delete(w: Webhook, reason: str = "") needs { Bot } fails { Error } {
+    tell(unsigned(Request.delete(webhook_messages(w)?).because(reason)))?
 }

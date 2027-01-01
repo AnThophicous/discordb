@@ -120,3 +120,21 @@ priv fn menu_json(m: Menu) -> str {
 }
 
 priv fn row_json(parts: Vec<str>) -> str { "{\"type\":1,\"components\":[${std.text.join(parts, ",")}]}" }
+
+priv fn more_json(list: [Button]) -> str {
+    let items: Vec<str> = []
+    for b in list {
+        let style: u64 = if !b.url.is_empty() { 3 } else if b.style == .Danger { 2 } else { 1 }
+        items.push(std.json.encode(WireButton {
+            r#type: 26, style, label: b.label.clone(), emoji: b.emoji.clone(), custom_id: b.custom_id.clone(), url: b.url.clone(),
+            disabled: b.disabled,
+        }))
+    }
+    "{\"type\":25,\"groups\":[{\"components\":[${std.text.join(items, ",")}]}]}"
+}
+
+priv fn buttons_json(row: [Button], more: [Button]) -> str {
+    let parts = [button_json(b) for b in row]
+    if more.len > 0 { parts.push(more_json(more)) }
+    row_json(parts)
+}

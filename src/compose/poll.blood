@@ -1,0 +1,63 @@
+namespace discordb
+
+@derive(Eq)
+pub struct PollDraft {
+    priv question: str,
+    priv answers: Vec<PollText> = [],
+    priv hours: u64 = 24,
+    priv several: bool = false,
+}
+
+@derive(std.Json)
+priv struct PollBody { question: PollText, answers: Vec<PollAnswerBody>, duration: u64, allow_multiselect: bool }
+
+@derive(std.Json)
+priv struct PollAnswerBody { poll_media: PollText }
+
+pub fn poll(question: str, answers: [str] = []) -> PollDraft {
+    let p = PollDraft { question: question.clone() }
+    for a in answers { p = p.answer(a) }
+    p
+}
+
+pub fn PollDraft.answer(move p: PollDraft, words: str, emoji: str = "") -> PollDraft {
+    let shown: Option<Emoji> = if emoji.is_empty() { .None } else { .Some(Emoji.from_str(emoji)) }
+    p.answers.push(PollText { text: .Some(words.clone()), emoji: shown })
+    p
+}
+
+pub fn PollDraft.hours(move p: PollDraft, n: u64) -> PollDraft { p.hours = n; p }
+
+pub fn PollDraft.days(move p: PollDraft, n: u64) -> PollDraft { p.hours = n * 24; p }
+
+pub fn PollDraft.several(move p: PollDraft) -> PollDraft { p.several = true; p }
+
+priv const LONGEST_POLL_H: u64 = 768
+
+priv fn poll_problem(p: PollDraft) -> str {
+    let n = characters(p.question)
+    if n == 0 || n > 300 { return "the question of a poll has 1 to 300 characters, and this one has $n" }
+    if p.answers.is_empty() || p.answers.len() > 10 { return "a poll has 1 to 10 answers, and this one has ${p.answers.len()}" }
+    for a in p.answers {
+        let size = characters(a.text ?? "")
+        if size == 0 || size > 55 { return "an answer of a poll has 1 to 55 characters, and one of these has $size" }
+    }
+    if p.hours == 0 || p.hours > LONGEST_POLL_H { return "a poll lasts 1 hour to 32 days" }
+    ""
+}
+
+priv fn poll_json(p: PollDraft) -> str {
+    std.json.encode(PollBody {
+        question: PollText { text: .Some(p.question.clone()) },
+        answers: [PollAnswerBody { poll_media: a.clone() } for a in p.answers],
+        duration: p.hours, allow_multiselect: p.several,
+    })
+}
+
+impl Sendable for PollDraft { fn draft(x: Self) -> Draft { Draft {}.poll(x) } }
+
+pub fn Draft.poll(move d: Draft, p: PollDraft) -> Draft {
+    d.poll = poll_json(p)
+    if d.wrong.is_empty() { d.wrong = poll_problem(p) }
+    d
+}

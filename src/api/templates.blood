@@ -1,0 +1,50 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct Template {
+    pub code: str,
+    pub name: str = "",
+    pub description: Option<str> = .None,
+    pub usage_count: u64 = 0,
+    pub creator_id: Option<UserId> = .None,
+    pub creator: Option<User> = .None,
+    pub created_at: Option<Time> = .None,
+    pub updated_at: Option<Time> = .None,
+    pub source_guild_id: Option<GuildId> = .None,
+    pub is_dirty: Option<bool> = .None,
+}
+
+@derive(std.Json)
+priv struct TemplateBody { name: str, @std.Json(omit_empty) description: str }
+
+@derive(Eq, Default, std.Json)
+pub struct TemplateEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+}
+
+pub fn Template.url(t: Template) -> str { "https://discord.new/${t.code}" }
+
+pub fn template(code: str) -> Template needs { Bot } fails { Error } { ask(Request.get("/guilds/templates/${invite_code(code)}"))? }
+
+pub fn GuildId.templates(id: GuildId) -> Vec<Template> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/templates"))? }
+
+pub fn GuildId.create_template(id: GuildId, name: str, description: str = "") -> Template needs { Bot } fails { Error } {
+    named("the name of a template", name, 1, 100)?
+    let body = TemplateBody { name: name.clone(), description: description.clone() }
+    ask(Request.post("/guilds/$id/templates", std.json.encode(body)))?
+}
+
+pub fn GuildId.sync_template(id: GuildId, code: str) -> Template needs { Bot } fails { Error } {
+    ask(Request.put("/guilds/$id/templates/$code"))?
+}
+
+pub fn GuildId.edit_template(id: GuildId, code: str, how: TemplateEdit) -> Template needs { Bot } fails { Error } {
+    ask(Request.patch("/guilds/$id/templates/$code", std.json.encode(how)))?
+}
+
+pub fn GuildId.delete_template(id: GuildId, code: str) needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/templates/$code"))?
+}

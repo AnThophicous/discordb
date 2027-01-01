@@ -50,6 +50,10 @@ pub fn ApplicationId.create_emoji(id: ApplicationId, name: str, image: Image) ->
     ask(Request.post("/applications/$id/emojis", std.json.encode(AppEmojiBody { name: name.clone(), image: image.clone() })))?
 }
 
+pub fn ApplicationId.emoji(id: ApplicationId, emoji: EmojiId) -> CustomEmoji needs { Bot } fails { Error } {
+    ask(Request.get("/applications/$id/emojis/$emoji"))?
+}
+
 @derive(std.Json)
 priv struct NameBody { name: str }
 

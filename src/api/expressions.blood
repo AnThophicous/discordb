@@ -59,7 +59,7 @@ pub fn GuildId.create_sticker(
     named("the tags of a sticker", tags, 1, 200)?
     let r = with_form(Request.post("/guilds/$id/stickers"), "name", name)
     r = with_form(with_form(r, "description", how.description), "tags", tags)
-    ask(r.with_file(file.clone()).because(how.reason))?
+    ask(r.with_file_as("file", file.clone()).because(how.reason))?
 }
 
 @derive(Eq, Default, std.Json)

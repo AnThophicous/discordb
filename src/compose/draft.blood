@@ -10,15 +10,29 @@ pub struct Draft {
     priv pings: Pings = Pings {},
     priv flags: u64 = 0,
     priv stickers: Vec<StickerId> = [],
+    priv poll: str = "",
+    priv pieces: u64 = 0,
+    priv letters: u64 = 0,
+    priv wrong: str = "",
 }
 
 pub fn text(content: str) -> Draft { Draft { content: content.clone() } }
 
 pub fn Draft.embed(move d: Draft, e: Embed) -> Draft { d.embeds.push(e.clone()); d }
 
-pub fn Draft.buttons(move d: Draft, row: [Button]) -> Draft { d.rows.push(row_json([button_json(b) for b in row])); d }
+pub fn Draft.buttons(move d: Draft, row: [Button], more: [Button] = []) -> Draft {
+    if d.wrong.is_empty() { d.wrong = row_problem(row, more) }
+    d.rows.push(buttons_json(row, more))
+    d.pieces += 1 + row.len + more.len
+    d
+}
 
-pub fn Draft.menu(move d: Draft, m: Menu) -> Draft { d.rows.push(row_json([menu_json(m)])); d }
+pub fn Draft.menu(move d: Draft, m: Menu) -> Draft {
+    if d.wrong.is_empty() { d.wrong = menu_problem(m) }
+    d.rows.push(row_json([menu_json(m)]))
+    d.pieces += 2
+    d
+}
 
 pub fn Draft.file(move d: Draft, f: File) -> Draft { d.files.push(f.clone()); d }
 
@@ -44,6 +58,7 @@ pub fn Draft.without_previews(move d: Draft) -> Draft { d.flags |= NO_PREVIEWS; 
 priv const NO_PREVIEWS: u64 = 1 << 2
 priv const PRIVATE: u64 = 1 << 6
 priv const SILENT: u64 = 1 << 12
+priv const PANELS: u64 = 1 << 15
 
 pub trait Sendable {
     fn draft(x: Self) -> Draft;
@@ -55,9 +70,15 @@ impl Sendable for Draft { fn draft(x: Self) -> Draft { x.clone() } }
 
 priv fn draft_json(d: Draft, whole: bool = false) -> str {
     let parts: Vec<str> = []
-    if whole || !d.content.is_empty() { parts.push("\"content\":${std.json.encode(d.content)}") }
-    if whole || !d.embeds.is_empty() { parts.push("\"embeds\":${std.json.encode(d.embeds)}") }
-    if whole || !d.rows.is_empty() { parts.push("\"components\":[${std.text.join(d.rows, ",")}]") }
+    let rows: Vec<str> = if d.flags & PANELS != 0 && !d.content.is_empty() { [words_json(d.content)] } else { [] }
+    for row in d.rows { rows.push(row.clone()) }
+    if d.flags & PANELS != 0 {
+        if whole { parts.push("\"content\":null,\"embeds\":null") }
+    } else {
+        if whole || !d.content.is_empty() { parts.push("\"content\":${std.json.encode(d.content)}") }
+        if whole || !d.embeds.is_empty() { parts.push("\"embeds\":${std.json.encode(d.embeds)}") }
+    }
+    if whole || !rows.is_empty() { parts.push("\"components\":[${std.text.join(rows, ",")}]") }
     if !d.files.is_empty() {
         let about: Vec<str> = []
         for i in 0..d.files.len() {
@@ -72,6 +93,7 @@ priv fn draft_json(d: Draft, whole: bool = false) -> str {
     parts.push("\"allowed_mentions\":{\"parse\":[${std.text.join(kinds, ",")}],\"replied_user\":${d.pings.author}}")
     if d.answers is .Some(id) { parts.push("\"message_reference\":{\"message_id\":\"$id\",\"fail_if_not_exists\":false}") }
     if !d.stickers.is_empty() { parts.push("\"sticker_ids\":${std.json.encode(d.stickers)}") }
+    if !d.poll.is_empty() { parts.push("\"poll\":${d.poll}") }
     if d.flags != 0 { parts.push("\"flags\":${d.flags}") }
     "{${std.text.join(parts, ",")}}"
 }

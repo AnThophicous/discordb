@@ -60,7 +60,7 @@ pub fn ChannelId.create_post<M: Sendable>(
     id: ChannelId, name: str, what: M, how: PostOptions = PostOptions {},
 ) -> Channel needs { Bot } fails { Error } {
     named("the name of a post", name, 1, 100)?
-    let draft = M.draft(what)
+    let draft = drafted(what)?
     let parts: Vec<str> = ["\"name\":${std.json.encode(name)}", "\"message\":${draft_json(draft)}"]
     if !how.tags.is_empty() { parts.push("\"applied_tags\":${std.json.encode(how.tags)}") }
     if how.auto_archive_duration is .Some(minutes) { parts.push("\"auto_archive_duration\":$minutes") }

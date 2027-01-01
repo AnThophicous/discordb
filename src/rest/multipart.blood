@@ -27,7 +27,7 @@ priv fn multipart(r: Request, boundary: str) -> Vec<u8> {
         out.push_str("\r\n")
     }
     for i in 0..r.files.len() {
-        let field = if r.form.is_empty() { "files[$i]" } else { "file" }
+        let field = if r.file_field.is_empty() { "files[$i]" } else { r.file_field.clone() }
         out.push_str("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"${header_safe(r.files[i].name)}\"\r\n")
         out.push_str("Content-Type: ${header_safe(r.files[i].mime)}\r\n\r\n")
         out.push_bytes(r.files[i].data.view_of())
