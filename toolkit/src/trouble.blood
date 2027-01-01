@@ -1,0 +1,51 @@
+namespace toolkit
+
+@derive(Eq, Show)
+pub struct Trouble { pub why: str, pub fix: str = "" }
+
+fn trouble(why: str, fix: str = "") -> Trouble { Trouble { why: why.clone(), fix: fix.clone() } }
+
+fn from_io(doing: str, e: std.sys.IoError) -> Trouble { trouble("$doing: ${e.kind.message()}") }
+
+fn from_bot(e: discordb.Error) -> Trouble {
+    let code = e.code()
+    trouble("$e", if code.is_empty() { "" } else { "`discordb explain $code` says more." })
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$text\n") catch { _ => () } }
+
+fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 0xC0 != 0x80 { n += 1 } }
+    for _ in n..std.num.max(n, width) { out.push(" ") }
+    out
+}
+
+fn painted(text: str, color: str) -> str needs { std.sys.Env, std.sys.Stdio } {
+    if !std.sys.Stdio.is_tty(1) || std.sys.Env.var_non_empty("NO_COLOR").is_some() { return text.clone() }
+    "\u{1b}[${color}m$text\u{1b}[0m"
+}
+
+fn save(path: str, text: str) needs { std.sys.Fs } fails { Trouble } {
+    let cut = path.rfind("/") catch { _ => 0 }
+    if cut > 0 {
+        let folder: str = path[..cut].clone()
+        std.sys.Fs.make_dir_all(folder) catch { e => fail from_io("$folder can't be made", e) }
+    }
+    std.sys.Fs.write_atomic(path, text) catch { e => fail from_io("$path can't be written", e) }
+}
+
+fn save_secret(path: str, text: str) needs { std.sys.Fs } fails { Trouble } {
+    discordb.write_secret(path, text) catch { e => fail from_bot(e) }
+}
+
+fn load(path: str) -> Option<str> needs { std.sys.Fs } fails { Trouble } {
+    let there = std.sys.Fs.exists(path) catch { e => fail from_io("$path can't be read", e) }
+    if !there { return .None }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail trouble("$path can't be read: ${kind.message()}"),
+        std.Malformed { .. } => fail trouble("$path isn't plain text"),
+    }
+    .Some(text)
+}

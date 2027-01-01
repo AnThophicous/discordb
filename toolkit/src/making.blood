@@ -1,0 +1,184 @@
+namespace toolkit
+
+const DEFAULT_LIBRARY: str = "https://github.com/AnThophicous/discordb"
+
+@derive(Copy, Eq, Show, cli.Value)
+pub enum Start { Starter, Minimal, Moderation }
+
+@derive(cli.Command)
+pub struct NewArgs {
+    @cli.Command(positional: true, help: "The name people see, such as \"My bot\"")
+    name: str,
+    @cli.Command(help: "What the bot begins with", default: "starter")
+    from: Start,
+    @cli.Command(help: "One sentence about the bot", default: "")
+    description: str,
+    @cli.Command(help: "The licence of your code, such as MIT or Apache-2.0", default: "")
+    license: str,
+    @cli.Command(help: "The id of a server where commands change at once, good for testing", default: "")
+    guild: str,
+    @cli.Command(help: "Where to put the folder", default: ".")
+    into: str,
+    @cli.Command(help: "Another address for the library, as ADDRESS@TAG", default: "", hidden: true)
+    library: str,
+    @cli.Command(help: "Don't ask for the token now")
+    no_token: bool,
+    @cli.Command(help: "Don't start a git repository")
+    no_git: bool,
+    @cli.Command(help: "Don't fetch the libraries now")
+    no_fetch: bool,
+}
+
+struct Blueprint { title: str, package: str, description: str, license: str, guild: str, address: str, tag: str, from: Start }
+
+fn slug(name: str) -> str {
+    let out = ""
+    let gap = false
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        if !plain { gap = !out.is_empty(); continue }
+        if gap { out.push("_") }
+        gap = false
+        out.push(std.text.ascii_lower_str(name[i..i + 1].clone()))
+    }
+    if out.is_empty() { return "my_bot" }
+    let first = out.byte(0)
+    if first >= '0' && first <= '9' || TAKEN.split(" ").contains(out) { "bot_$out" } else { out }
+}
+
+const TAKEN: str = "discordb std http tls toml config cli schedule toolkit bot test"
+
+fn folder_name(name: str) -> str {
+    let out = name.clone()
+    for odd in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"] { out = std.text.replace(out, odd, "") }
+    while out.starts_with(".") { out = out[1..].clone() }
+    if out.trim().is_empty() { slug(name) } else { out.trim() }
+}
+
+fn has_control(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) < 32 || text.byte(i) == 127 { return true } }
+    false
+}
+
+fn blueprint(args: NewArgs) -> Blueprint fails { Trouble } {
+    let title = args.name.trim()
+    if title.is_empty() { fail trouble("A bot needs a name.", "Try `discordb new \"My bot\"`.") }
+    if has_control(title) || has_control(args.description) { fail trouble("The name and the description fit in one line, without special keys.") }
+    if title.len() > 100 { fail trouble("The name is too long: Discord shows up to 32 characters.") }
+    if !args.guild.is_empty() {
+        let _ = discordb.GuildId.from_str(args.guild) catch { _ => fail trouble("`${args.guild}` isn't the id of a server.", "Turn on Developer Mode in Discord, right-click the server and choose Copy Server ID.") }
+    }
+    let source = if args.library.is_empty() { "$DEFAULT_LIBRARY@v${discordb.VERSION}" } else { args.library.clone() }
+    let cut = source.rfind("@") catch { _ => fail trouble("`$source` has no tag.", "Write it as ADDRESS@TAG.") }
+    let address: str = source[..cut].clone()
+    let tag: str = source[cut + 1..].clone()
+    Blueprint {
+        title, package: slug(title), description: args.description.trim(), license: args.license.trim(), guild: args.guild.clone(),
+        address, tag, from: args.from,
+    }
+}
+
+fn filled(template: str, b: Blueprint) -> str {
+    let out = template.trim_start()
+    for (key, value) in [
+        ("@title@", std.json.encode(b.title)), ("@name@", b.title.clone()), ("@package@", b.package.clone()),
+        ("@description@", std.json.encode(b.description)), ("@license@", std.json.encode(b.license)),
+        ("@about@", if b.description.is_empty() { "A Discord bot written in Blood." } else { b.description.clone() }),
+        ("@guild@", if b.guild.is_empty() { "" } else { "guild = \"${b.guild}\"\n" }), ("@address@", b.address.clone()),
+        ("@tag@", b.tag.clone()), ("@toolchain@", TOOLCHAIN),
+    ] { out = std.text.replace(out, key, value) }
+    out
+}
+
+const TOOLCHAIN: str = "0.0.28"
+
+fn files_of(b: Blueprint) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = [
+        (SETTINGS, TOML_TEMPLATE, "its name, its presence, its log"),
+        (PACKAGE, PACKAGE_TEMPLATE, "the libraries it uses"),
+        ("src/main.blood", MAIN_TEMPLATE, "where it starts"),
+        ("README.md", README_TEMPLATE, "how to run it, for other people"),
+        (".gitignore", GITIGNORE_TEMPLATE, "what git leaves out, the token first"),
+    ]
+    match b.from {
+        .Minimal => {
+            out.push((ROUTES, MINIMAL_ROUTES, "everything it answers to"))
+            out.push(("src/commands/ping.blood", PING_TEMPLATE, "/ping"))
+        },
+        .Starter => {
+            out.push((ROUTES, STARTER_ROUTES, "everything it answers to"))
+            out.push(("src/commands/ping.blood", PING_TEMPLATE, "/ping"))
+            out.push(("src/commands/hello.blood", HELLO_TEMPLATE, "/hello, with a button"))
+            out.push(("src/actions/wave_back.blood", WAVE_TEMPLATE, "what the button does"))
+            out.push(("src/forms/idea.blood", IDEA_TEMPLATE, "/idea, with a form"))
+            out.push(("src/events/ready.blood", READY_TEMPLATE, "what happens when it starts"))
+        },
+        .Moderation => {
+            out.push((ROUTES, MODERATION_ROUTES, "everything it answers to"))
+            out.push(("src/commands/ping.blood", PING_TEMPLATE, "/ping"))
+            out.push(("src/commands/ban.blood", BAN_TEMPLATE, "/ban"))
+            out.push(("src/commands/kick.blood", KICK_TEMPLATE, "/kick"))
+            out.push(("src/commands/quiet.blood", QUIET_TEMPLATE, "/quiet"))
+            out.push(("src/commands/clear.blood", CLEAR_TEMPLATE, "/clear"))
+        },
+    }
+    out
+}
+
+fn write_project(folder: str, b: Blueprint) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Trouble } {
+    let inside = std.sys.Fs.list(folder) catch { _ => [] }
+    if !inside.is_empty() { fail trouble("$folder already exists and has something in it.", "Choose another name, or `--into` another folder.") }
+    say("")
+    say("  ${painted(b.title, "1")} is in $folder")
+    say("")
+    for (path, template, about) in files_of(b) {
+        save("$folder/$path", filled(template, b))?
+        say("    ${padded(path, 30)}$about")
+    }
+    save_secret("$folder/.env", "DISCORD_TOKEN=\n")?
+    say("    ${padded(".env", 30)}the token, only for you")
+    say("")
+}
+
+fn make_bot(args: NewArgs) -> u8 needs { Desk } fails { Trouble } {
+    let b = blueprint(args)?
+    let name = folder_name(b.title)
+    let folder = if args.into == "." { name.clone() } else { "${args.into}/$name" }
+    write_project(folder, b)?
+    if !args.no_git { begin_git(folder) }
+    let has_token = false
+    if !args.no_token && std.sys.Stdio.is_tty(0) { has_token = first_token("$folder/.env")? }
+    if !args.no_fetch { first_fetch(folder) }
+    say("  Next:")
+    say("")
+    say("    cd ${if name.contains(" ") { "\"$folder\"" } else { folder }}")
+    if !has_token { say("    ${padded("discordb token", 20)}save the token of the bot") }
+    say("    ${padded("discordb dev", 20)}start it, and start it again when a file changes")
+    say("    ${padded("discordb invite", 20)}add it to a server")
+    say("")
+    0
+}
+
+fn begin_git(folder: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    for a in ["init", "--quiet", "--initial-branch=main"] { std.sys.arg(mut cmd, a) }
+    std.sys.in_dir(mut cmd, folder)
+    let _ = std.sys.Process.run_status(cmd) catch { _ => return }
+}
+
+fn first_fetch(folder: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    say("  Fetching the libraries.")
+    let cmd = blood(["pkg", "lock"])
+    std.sys.in_dir(mut cmd, folder)
+    let went = try captured(cmd)
+    let problem = match went {
+        .Ok(out) => if exit_code(out.status) == 0 { "" } else { "${out.stdout}${out.stderr}".trim() },
+        .Err(t) => "${t.why} ${t.fix}",
+    }
+    if !problem.is_empty() {
+        say(problem)
+        say("  `discordb dev` tries to fetch them again.")
+    }
+    say("")
+}

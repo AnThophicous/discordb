@@ -1,0 +1,65 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct LogsArgs {
+    @cli.Command(short: "f", help: "Keep showing what arrives")
+    follow: bool,
+    @cli.Command(short: "n", help: "How many lines to begin with", default: "40")
+    lines: u64,
+}
+
+const STALE_MS: u64 = 60_000
+
+fn show_status() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    let path = settings_here()?.health_file
+    let text = load(path)? ?? fail trouble("The bot hasn't run here yet.", "Start it with `discordb dev`.")
+    let h = std.json.decode<discordb.Health>(text) catch { bad => fail trouble("$path can't be read: $bad") }
+    let now = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
+    let age = now.saturating_sub(h.written_ms)
+    if age > STALE_MS {
+        say("${h.name} isn't running: the last sign of it is from ${span(age)} ago.")
+        return 1
+    }
+    say("")
+    say("  ${painted(h.name, "1")} ${h.version} ${if h.is_online() { "is online" } else { "is connecting" }}, up for ${span(now.saturating_sub(h.started_ms))}")
+    say("")
+    say("    ${padded("servers", 12)}${h.servers}")
+    say("    ${padded("latency", 12)}${h.latency_ms()} ms")
+    say("    ${padded("events", 12)}${h.events.handled} handled, ${h.events.failed} failed, ${h.events.dropped} dropped")
+    say("    ${padded("requests", 12)}${h.requests.sent} sent, ${h.requests.limited} slowed down, ${h.requests.refused} refused")
+    for w in h.warnings { say("\n  ${w.code}  ${w.text}\n${wrapped(w.fix, 76, "        ")}") }
+    for p in h.problems { say("\n  $p") }
+    say("")
+    0
+}
+
+fn span(ms: u64) -> str {
+    let s = ms / 1000
+    if s < 60 { "$s seconds" } else if s < 3600 { "${s / 60} minutes" } else if s < 172_800 { "${s / 3600} hours" } else { "${s / 86_400} days" }
+}
+
+fn show_log(args: LogsArgs) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    let path = settings_here()?.logs.file
+    if path.is_empty() { fail trouble("The bot doesn't write its log to a file.", "Put `file = \"logs/bot.log\"` under `[logs]` in discord.toml.") }
+    let text = load(path)? ?? fail trouble("$path doesn't exist yet.", "Start the bot with `discordb dev`.")
+    let all = [l.clone() for l in text.lines()]
+    let from = all.len().saturating_sub(args.lines)
+    for l in all[from..] { say(l) }
+    if !args.follow { return 0 }
+    let shown = text.len()
+    loop {
+        std.sys.Clock.sleep(std.time.millis(300))
+        let now = load(path)? ?? ""
+        if now.len() < shown { shown = 0 }
+        if now.len() > shown {
+            std.sys.Stdio.write_out(now[shown..]) catch { _ => return 0 }
+            shown = now.len()
+        }
+    }
+}
+
+fn show_versions() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    say("discordb ${discordb.VERSION}")
+    say(blood_version()?)
+    0
+}

@@ -1,0 +1,37 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct RunArgs {
+    @cli.Command(help: "Spend more time building so that the bot runs faster")
+    release: bool,
+}
+
+fn build(release: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Trouble } {
+    let name = package_name()?
+    std.sys.Fs.make_dir_all(".discordb") catch { e => fail from_io(".discordb can't be made", e) }
+    let locked = std.sys.Fs.exists("package.lock") catch { _ => false }
+    if !locked && run_here(blood(["pkg", "lock"]))? != 0 { fail trouble("The libraries of the bot couldn't be fetched.", "Look at the lines above. The first time needs the internet.") }
+    let words: Vec<str> = ["build", "$name.main", "-o", "$BINARY.new"]
+    if release { words.push("--release") }
+    if run_here(blood(words))? != 0 { fail trouble("The bot doesn't build.", "The lines above say where. The bot that was there before is still in $BINARY.") }
+    std.sys.Fs.rename("$BINARY.new", BINARY) catch { e => fail from_io("$BINARY can't be replaced", e) }
+}
+
+fn build_and_run(args: RunArgs) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Trouble } {
+    build(args.release)?
+    run_here(std.sys.command("./$BINARY"))?
+}
+
+fn plan_of_bot() -> discordb.BotPlan needs { std.sys.Env, std.sys.Process } fails { Trouble } {
+    let cmd = std.sys.command("./$BINARY")
+    let env: Vec<str> = ["DISCORDB_TASK=describe"]
+    for (k, v) in std.sys.Env.vars() { if k != "DISCORDB_TASK" { env.push("$k=$v") } }
+    cmd.env = .Some(env)
+    std.sys.timeout(mut cmd, 20_000_000_000)
+    let out = captured(cmd)?
+    for line in out.stdout.lines() {
+        if line.starts_with("{\"version\"") { return discordb.BotPlan.read(line) catch { e => fail from_bot(e) } }
+    }
+    let why = if out.stderr.trim().is_empty() { "it said nothing" } else { out.stderr.trim() }
+    fail trouble("The bot can't say what it does: $why")
+}

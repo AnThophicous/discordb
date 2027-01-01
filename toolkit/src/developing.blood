@@ -1,0 +1,74 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct DevArgs {
+    @cli.Command(help: "Milliseconds between one look at the files and the next", default: "500")
+    every: u64,
+}
+
+const WATCHED: [str; 3] = [SETTINGS, PACKAGE, ".env"]
+
+fn newest_change() -> i64 needs { std.sys.Fs } {
+    let last: i64 = 0
+    for path in WATCHED { last = std.num.max(last, changed_at(path)) }
+    newest_in("src", mut last)
+    last
+}
+
+fn changed_at(path: str) -> i64 needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) catch { _ => return 0 }
+    stat.modified.ns
+}
+
+fn newest_in(dir: str, mut last: i64) needs { std.sys.Fs } {
+    last = std.num.max(last, changed_at(dir))
+    let inside = std.sys.Fs.list(dir) catch { _ => return }
+    for entry in inside {
+        let path = "$dir/${entry.name}"
+        if entry.kind == .Dir { newest_in(path, mut last) } else { last = std.num.max(last, changed_at(path)) }
+    }
+}
+
+fn develop(args: DevArgs) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let pause = std.time.millis(std.num.max(args.every, 100).to_i64())
+    loop {
+        let seen = newest_change()
+        let built = try build(false)
+        if built is .Err(t) {
+            say("${t.why} ${t.fix}")
+            wait_for_change(seen, pause)
+            say("Something changed. Building again.")
+            continue
+        }
+        let child = std.sys.spawn_io(std.sys.command("./$BINARY"), shared_screen()) catch { e => fail cant_start(BINARY, e) }
+        let end = follow_child(move child, seen, pause)?
+        if end is .Some(code) {
+            say("The bot ended with $code. It starts again when a file changes.")
+            wait_for_change(seen, pause)
+        }
+        say("Something changed. Building again.")
+    }
+}
+
+fn wait_for_change(seen: i64, pause: std.time.Duration) needs { std.sys.Clock, std.sys.Fs } {
+    while newest_change() == seen { std.sys.Clock.sleep(pause) }
+}
+
+fn follow_child(
+    move child: std.sys.IoChild, seen: i64, pause: std.time.Duration,
+) -> Option<u8> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Trouble } {
+    loop {
+        let end = child.try_wait() catch { _ => .None }
+        if end is .Some(e) {
+            let code = exit_code(e)
+            child.abort()
+            return .Some(code)
+        }
+        if newest_change() != seen { break }
+        std.sys.Clock.sleep(pause)
+    }
+    std.sys.Process.kill(child.pid().to_u64(), 15) catch { _ => () }
+    let gone = child.wait_within(15_000_000_000) catch { _ => .None }
+    if gone.is_none() { child.abort() } else { let _ = child.wait() catch { _ => .Unknown } }
+    .None
+}

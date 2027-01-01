@@ -1,0 +1,114 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct IntentsArgs {
+    @cli.Command(help: "Turn on the ones the bot needs")
+    enable: bool,
+}
+
+@derive(cli.Command)
+pub struct CommandsArgs {
+    @cli.Command(help: "Take every command of the bot off Discord")
+    clear: bool,
+}
+
+fn first_token(path: str) -> bool needs { discordb.Bot, std.sys.Fs, std.sys.Stdio, std.sys.Tty } fails { Trouble } {
+    let typed = std.sys.Tty.prompt_no_echo("  Token of the bot (it doesn't show; press Enter to leave it for later): ", 400) catch { _ => return false }
+    let token = std.text.from_utf8_lossy(typed.view_of()).trim()
+    say("")
+    if token.is_empty() { return false }
+    keep_token(path, "DISCORD_TOKEN", token)?
+    true
+}
+
+fn keep_token(path: str, name: str, token: str) needs { discordb.Bot, std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    discordb.use_token(token) catch { _ => fail trouble("That doesn't look like the token of a bot.", "It is under Bot at https://discord.com/developers/applications, and has three parts with a dot between them.") }
+    let who = try discordb.me()
+    match who {
+        .Ok(user) => say("  Discord knows it: this is ${user.name()}."),
+        .Err(e) => if e is .BadToken || e is .Refused { status: 401, .. } { fail trouble("Discord doesn't accept this token.", "Press Reset Token under Bot at https://discord.com/developers/applications and copy the new one.") } else { say("  Discord couldn't confirm it now: $e") },
+    }
+    save_secret(path, discordb.with_secret(load(path)? ?? "", name, token))?
+    say("  It is saved in $path.")
+    say("")
+}
+
+fn ask_token() -> u8 needs { Desk } fails { Trouble } {
+    let name = settings_here()?.token_env
+    let token = if std.sys.Stdio.is_tty(0) {
+        let typed = std.sys.Tty.prompt_no_echo("  Token of the bot (it doesn't show): ", 400) catch { e => fail from_io("The token can't be read", e) }
+        say("")
+        std.text.from_utf8_lossy(typed.view_of()).trim()
+    } else {
+        let typed = std.sys.Stdio.read_all_bytes(4096) catch { e => fail from_io("The token can't be read", e) }
+        std.text.from_utf8_lossy(typed.view_of()).trim()
+    }
+    if token.is_empty() { fail trouble("Nothing was typed, and nothing changed.") }
+    keep_token(".env", name, token)?
+    0
+}
+
+fn known_plan() -> Option<discordb.BotPlan> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let built = std.sys.Fs.exists(BINARY) catch { _ => false }
+    if !built { return .None }
+    (try plan_of_bot()).ok()
+}
+
+fn show_switches(args: IntentsArgs) -> u8 needs { Desk } fails { Trouble } {
+    let _ = sign_in()?
+    let app = discordb.application() catch { e => fail from_bot(e) }
+    let plan = known_plan()
+    let asked = if plan is .Some(p) { p.intents } else { 0 }
+    let list = discordb.privileged_switches(app.flags, asked)
+    if args.enable {
+        if plan.is_none() { fail trouble("The bot was never built, so nobody knows what it needs.", "Run `discordb build` first.") }
+        let missing = [s.intent for s in list if s.needed && !s.on]
+        if missing.is_empty() { say("The bot has every intent it needs."); return 0 }
+        let now = discordb.turn_on_switches(missing) catch { e => fail from_bot(e) }
+        list = discordb.privileged_switches(now.flags, asked)
+    }
+    say("")
+    for s in list {
+        let need = if plan.is_none() { "" } else if s.needed { "the bot needs it" } else { "the bot doesn't need it" }
+        say("  ${padded(if s.on { "on" } else { "off" }, 5)}${padded(s.name, 26)}$need")
+    }
+    say("")
+    if list.any({ s => s.needed && !s.on }) { say("  `discordb intents --enable` turns on what is missing.\n"); return 1 }
+    0
+}
+
+fn show_commands(args: CommandsArgs) -> u8 needs { Desk } fails { Trouble } {
+    let settings = sign_in()?
+    let app = discordb.application() catch { e => fail from_bot(e) }
+    let there = app.id.commands(settings.commands.guild) catch { e => fail from_bot(e) }
+    let place = if settings.commands.guild is .Some(g) { "server $g" } else { "every server" }
+    if args.clear {
+        for c in there { if c.r#type != .EntryPoint { app.id.delete_command(c.id, settings.commands.guild) catch { e => fail from_bot(e) } } }
+        say("Discord has no commands of ${app.name} in $place. They come back when the bot starts.")
+        return 0
+    }
+    let here = if known_plan() is .Some(p) { p.commands } else { [] }
+    say("")
+    say("  ${app.name}, in $place")
+    say("")
+    for c in there {
+        let state = if here.is_empty() || here.any({ h => h.name == c.name }) { "" } else { "  not in the code: goes away when the bot starts" }
+        say("    ${padded(shown_name(c.name, c.r#type), 24)}${c.description}$state")
+    }
+    for h in here { if !there.any({ c => c.name == h.name }) { say("    ${padded(shown_name(h.name, h.r#type), 24)}${h.description}  new: Discord gets it when the bot starts") } }
+    if there.is_empty() && here.is_empty() { say("    There are none.") }
+    say("")
+    0
+}
+
+fn shown_name(name: str, kind: discordb.CommandType) -> str {
+    match kind { .Slash => "/$name", .User => "$name (on a person)", .Message => "$name (on a message)", _ => name.clone() }
+}
+
+fn show_invite() -> u8 needs { Desk } fails { Trouble } {
+    let _ = sign_in()?
+    let app = discordb.application() catch { e => fail from_bot(e) }
+    let set = if known_plan() is .Some(p) { p.permissions } else { discordb.Permissions {} }
+    say(discordb.invite_url(app.id, set))
+    0
+}

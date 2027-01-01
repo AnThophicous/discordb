@@ -1,0 +1,89 @@
+namespace toolkit
+
+@derive(cli.Command)
+@cli.Command(
+    name: "discordb",
+    about: "Makes, runs and looks after Discord bots written in Blood",
+    after_help: "Begin with:\n  discordb new \"My bot\"\n",
+)
+pub enum Toolkit {
+    @cli.Command(help: "Make a new bot, ready to start")
+    New(NewArgs)
+    @cli.Command(help: "Add a command, event, action, form or task to the bot")
+    Add(AddArgs)
+    @cli.Command(help: "Start the bot, and start it again when a file changes")
+    Dev(DevArgs)
+    @cli.Command(help: "Build the bot and start it")
+    Run(RunArgs)
+    @cli.Command(help: "Build the bot without starting it")
+    Build(RunArgs)
+    @cli.Command(help: "Find what is wrong with the bot and how to fix it")
+    Doctor(DoctorArgs)
+    @cli.Command(help: "Explain an error code: D204, 50013, 4014")
+    Explain(ExplainArgs)
+    @cli.Command(help: "Save the token of the bot without showing it")
+    Token
+    @cli.Command(help: "Show the privileged intents, and turn on the ones the bot needs")
+    Intents(IntentsArgs)
+    @cli.Command(help: "Show the commands of the code next to the ones Discord has")
+    Commands(CommandsArgs)
+    @cli.Command(help: "Show the address that adds the bot to a server")
+    Invite
+    @cli.Command(help: "Show how the running bot is doing")
+    Status
+    @cli.Command(help: "Show the log of the bot")
+    Logs(LogsArgs)
+    @cli.Command(help: "Show the versions in use")
+    Info
+}
+
+pub bundle Desk = {
+    discordb.Bot, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty,
+}
+
+pub fn main() -> u8 {
+    provide { tls.awslc.Sys, tls.awslc.Live, discordb.Live } {
+        cli.run_as<Toolkit>("discordb", discordb.VERSION, { what => answer(what) })
+    }
+}
+
+fn answer(what: Toolkit) -> u8 needs { Desk } {
+    let done = try follow(what)
+    match done {
+        .Ok(code) => code,
+        .Err(trouble) => {
+            std.sys.Stdio.eprintln("${trouble.why}")
+            if !trouble.fix.is_empty() { std.sys.Stdio.eprintln(trouble.fix) }
+            1
+        },
+    }
+}
+
+fn follow(what: Toolkit) -> u8 needs { Desk } fails { Trouble } {
+    match what {
+        .New(args) => make_bot(args)?,
+        .Explain(args) => explain(args)?,
+        .Info => show_versions()?,
+        _ => {
+            if outside()? is .Some(root) { return again_from(root)? }
+            at_home(what)?
+        },
+    }
+}
+
+fn at_home(what: Toolkit) -> u8 needs { Desk } fails { Trouble } {
+    match what {
+        .Add(args) => add_piece(args)?,
+        .Dev(args) => develop(args)?,
+        .Run(args) => build_and_run(args)?,
+        .Build(args) => { build(args.release)?; say("The bot is built in $BINARY"); 0 },
+        .Doctor(args) => examine(args)?,
+        .Token => ask_token()?,
+        .Intents(args) => show_switches(args)?,
+        .Commands(args) => show_commands(args)?,
+        .Invite => show_invite()?,
+        .Status => show_status()?,
+        .Logs(args) => show_log(args)?,
+        _ => 0,
+    }
+}

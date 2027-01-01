@@ -1,0 +1,139 @@
+namespace toolkit
+
+@derive(Copy, Eq, Show, cli.Value)
+pub enum Piece { Command, Action, Form, Event, Task }
+
+@derive(cli.Command)
+pub struct AddArgs {
+    @cli.Command(positional: true, help: "What to add")
+    kind: Piece,
+    @cli.Command(positional: true, help: "Its name, such as give-role")
+    name: str,
+}
+
+struct NewPiece { path: str, text: str, route: str, made: str }
+
+fn words_of(name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let big = c >= 'A' && c <= 'Z'
+        let plain = big || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+        if (!plain || big) && !now.is_empty() { out.push(now.clone()); now = "" }
+        if plain { now.push(std.text.ascii_lower_str(name[i..i + 1].clone())) }
+    }
+    if !now.is_empty() { out.push(now) }
+    out
+}
+
+fn type_name(words: Vec<str>) -> str {
+    let out = ""
+    for w in words { out.push("${std.text.ascii_upper_str(w[0..1].clone())}${w[1..]}") }
+    out
+}
+
+fn plan_piece(kind: Piece, name: str, package: str) -> NewPiece fails { Trouble } {
+    let words = words_of(name)
+    if words.is_empty() || words[0].byte(0) <= '9' { fail trouble("`$name` can't be a name.", "Begin with a letter, such as give-role.") }
+    let snake = std.text.join(words, "_")
+    let kind_name = type_name(words)
+    let label = "${std.text.ascii_upper_str(words[0][0..1].clone())}${std.text.join(words, " ")[1..]}"
+    let (folder, template, route) = match kind {
+        .Command => ("commands", NEW_COMMAND, "on.command($kind_name.run)?"),
+        .Action => ("actions", NEW_ACTION, "on.action($kind_name.run)?"),
+        .Form => ("forms", NEW_FORM, "on.form($kind_name.run)?"),
+        .Event => ("events", NEW_EVENT, "on.event($snake)?"),
+        .Task => ("tasks", NEW_TASK, "on.every(std.time.seconds(3600), $snake)?"),
+    }
+    let discord_name = if name.contains("-") && kind == .Command { "name: \"${std.text.join(words, "-")}\", " } else { "" }
+    let text = template.trim_start()
+    for (key, value) in [("@package@", package.clone()), ("@Type@", kind_name.clone()), ("@snake@", snake.clone()), ("@label@", label), ("@named@", discord_name)] {
+        text = std.text.replace(text, key, value)
+    }
+    NewPiece { path: "src/$folder/$snake.blood", text, route, made: if kind == .Command { "/${if name.contains("-") { std.text.join(words, "-") } else { snake }}" } else { kind_name } }
+}
+
+fn with_route(routes: str, route: str) -> Option<str> {
+    if routes.contains(route) { return .Some(routes.clone()) }
+    let lines = [l.clone() for l in routes.lines()]
+    let at = lines.len()
+    while at > 0 && lines[at - 1].trim() != "}" { at -= 1 }
+    if at == 0 { return .None }
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        if i == at - 1 { out.push("    $route") }
+        out.push(lines[i].clone())
+    }
+    .Some("${std.text.join(out, "\n")}\n")
+}
+
+fn add_piece(args: AddArgs) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    let made = plan_piece(args.kind, args.name, package_name()?)?
+    if load(made.path)?.is_some() { fail trouble("${made.path} already exists.", "Choose another name.") }
+    let routes = load(ROUTES)? ?? fail trouble("There is no $ROUTES, so `discordb add` doesn't know where the bot lists what it answers to.", "Add `${made.route}` by hand.")
+    let changed = with_route(routes, made.route) ?? fail trouble("$ROUTES doesn't end with a function.", "Add `${made.route}` by hand.")
+    save(made.path, made.text)?
+    save(ROUTES, changed)?
+    say("${made.made} is in ${made.path}, and $ROUTES knows about it.")
+    0
+}
+
+const NEW_COMMAND: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(@named@description: "@label@")
+struct @Type@ {
+    @discordb.Command(description: "Some words")
+    words: Option<str>,
+}
+
+fn @Type@.run(c: @Type@, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.reply(c.words ?? "@label@")?
+}
+"#
+
+const NEW_ACTION: str = r#"
+namespace @package@
+
+@derive(discordb.Action)
+@discordb.Action(label: "@label@", style: .Primary)
+struct @Type@ { who: discordb.UserId }
+
+fn @Type@.run(a: @Type@, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.whisper("@label@: ${a.who.mention()}")?
+}
+"#
+
+const NEW_FORM: str = r#"
+namespace @package@
+
+@derive(discordb.Form)
+@discordb.Form(title: "@label@")
+struct @Type@ {
+    @discordb.Form(label: "What is it?", long: true, max_length: 1000)
+    words: str,
+}
+
+fn @Type@.run(f: @Type@, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.whisper("Thank you: ${f.words.len()} characters arrived.")?
+}
+"#
+
+const NEW_EVENT: str = r#"
+namespace @package@
+
+fn @snake@(e: discordb.MessageCreated) needs { discordb.Tools } fails { discordb.Error } {
+    if e.message.author.bot { return }
+    discordb.debug("${e.message.author.name()} wrote in ${e.message.channel_id}")
+}
+"#
+
+const NEW_TASK: str = r#"
+namespace @package@
+
+fn @snake@() needs { discordb.Tools } fails { discordb.Error } {
+    discordb.log("@label@: one more hour")
+}
+"#

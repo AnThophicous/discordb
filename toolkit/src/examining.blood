@@ -1,0 +1,76 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct DoctorArgs {
+    @cli.Command(help: "Fix what can be fixed from here")
+    fix: bool,
+    @cli.Command(help: "Write the result as JSON, for other programs")
+    json: bool,
+}
+
+fn examine(args: DoctorArgs) -> u8 needs { Desk } fails { Trouble } {
+    let list: Vec<discordb.Check> = [check_blood()]
+    if args.fix { for line in fix_files()? { if !args.json { say("  fixed    $line") } } }
+    let plan = check_build(mut list)
+    for c in discordb.diagnose(plan) { list.push(c.clone()) }
+    if args.json { say(std.json.encode(list)) } else { show_checks(list) }
+    if list.any({ c => c.verdict == .Bad }) { 1 } else { 0 }
+}
+
+fn check_blood() -> discordb.Check needs { std.sys.Env, std.sys.Process } {
+    let seen = try blood_version()
+    match seen {
+        .Ok(v) => discordb.Check { name: "Blood", verdict: .Good, found: v.clone() },
+        .Err(t) => discordb.Check { name: "Blood", verdict: .Bad, found: t.why.clone(), fix: t.fix.clone() },
+    }
+}
+
+fn blood_version() -> str needs { std.sys.Env, std.sys.Process } fails { Trouble } {
+    let out = captured(blood(["--version"]))?
+    let text = out.stdout.trim()
+    if text.is_empty() { fail trouble("`blood --version` says nothing.", "Install Blood again.") }
+    text
+}
+
+fn check_build(mut list: Vec<discordb.Check>) -> Option<discordb.BotPlan> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let built = std.sys.Fs.exists(BINARY) catch { _ => false }
+    if !built {
+        list.push(discordb.Check { name: "Code", verdict: .Careful, found: "the bot was never built, so its commands and intents can't be checked", fix: "Run `discordb build` and then this again." })
+        return .None
+    }
+    if newest_change() > changed_at(BINARY) {
+        list.push(discordb.Check { name: "Code", verdict: .Careful, found: "the code changed after the last build, and what follows is about the older one", fix: "Run `discordb build` and then this again." })
+    }
+    match try plan_of_bot() {
+        .Ok(p) => .Some(p.clone()),
+        .Err(t) => { list.push(discordb.Check { name: "Code", verdict: .Bad, found: t.why.clone(), fix: if t.fix.is_empty() { "Run `discordb run` to see the whole error." } else { t.fix.clone() } }); .None },
+    }
+}
+
+fn fix_files() -> Vec<str> needs { std.sys.Fs } fails { Trouble } {
+    let done: Vec<str> = []
+    let env = load(".env")?
+    let ignored = load(".gitignore")? ?? ""
+    if env.is_some() && !ignored.lines().any({ l => l.trim() == ".env" }) {
+        save(".gitignore", "${ignored.trim_end()}\n.env\n".trim_start())?
+        done.push(".gitignore leaves .env out")
+    }
+    if env is .Some(text) {
+        let stat = std.sys.Fs.stat(".env") catch { e => fail from_io(".env can't be read", e) }
+        if stat.mode.to_u64() & 63 != 0 { save_secret(".env", text)?; done.push("only you can read .env") }
+    }
+    done
+}
+
+fn show_checks(list: Vec<discordb.Check>) needs { std.sys.Env, std.sys.Stdio } {
+    say("")
+    for c in list {
+        let (word, color) = match c.verdict { .Good => ("ok", "32"), .Careful => ("look", "33"), .Bad => ("wrong", "31") }
+        say("  ${painted(padded(word, 6), color)} ${padded(c.name, 10)} ${c.found}")
+        if !c.fix.is_empty() { say(wrapped(c.fix, 76, padded("", 20))) }
+    }
+    let wrong = [c.name.clone() for c in list if c.verdict == .Bad].len()
+    say("")
+    say(if wrong == 0 { "  Nothing stops this bot from working." } else if wrong == 1 { "  1 thing to fix." } else { "  $wrong things to fix." })
+    say("")
+}

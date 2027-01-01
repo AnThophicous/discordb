@@ -1,0 +1,61 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct ExplainArgs {
+    @cli.Command(positional: true, help: "The code, such as D204, W103, 50013 or 4014")
+    code: str,
+}
+
+@derive(Eq, Show)
+struct Lesson { code: str, title: str, means: str, look: str, fix: str }
+
+fn lesson_in(list: str, code: str) -> Option<Lesson> {
+    let start = "$code\t"
+    for line in list.lines() {
+        if !line.starts_with(start) { continue }
+        let p = line.split("\t")
+        if p.len() == 5 { return .Some(Lesson { code: p[0].clone(), title: p[1].clone(), means: p[2].clone(), look: p[3].clone(), fix: p[4].clone() }) }
+    }
+    .None
+}
+
+fn lesson(code: str) -> Option<Lesson> {
+    let asked = std.text.ascii_upper_str(code.trim())
+    let own = lesson_in(OWN_CODES, asked)
+    if own.is_some() { own } else { lesson_in(DISCORD_CODES, asked) }
+}
+
+fn wrapped(text: str, width: u64, before: str) -> str {
+    let out = ""
+    let line = before.clone()
+    let used: u64 = 0
+    for word in text.split(" ") {
+        let n = std.num.max(word.len(), 1)
+        if used > 0 && used + n + 1 > width {
+            out.push("$line\n")
+            line = before.clone()
+            used = 0
+        }
+        if used > 0 { line.push(" "); used += 1 }
+        line.push(word)
+        used += n
+    }
+    out.push(line)
+    out
+}
+
+fn explain(args: ExplainArgs) -> u8 needs { std.sys.Env, std.sys.Stdio } fails { Trouble } {
+    let found = lesson(args.code) ?? fail trouble("There is no code `${args.code}` here.", "The codes of discordb begin with D or W. Discord has numbers, such as 50013.")
+    say("")
+    say("  ${painted("${found.code}  ${found.title}", "1")}")
+    say("")
+    say(wrapped(found.means, 76, "  "))
+    say("")
+    say("  Look at")
+    say(wrapped(found.look, 74, "    "))
+    say("")
+    say("  Fix it")
+    say(wrapped(found.fix, 74, "    "))
+    say("")
+    0
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "toolkit"
+    version: "0.1.0"
+    src: "src"
+    entry: "toolkit.main"
+    deps: [
+        Dep { name: "discordb", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+    ]
+}

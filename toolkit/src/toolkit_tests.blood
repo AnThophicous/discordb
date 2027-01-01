@@ -1,0 +1,128 @@
+namespace toolkit
+
+priv layer Desktop = { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Empty }
+
+fn sample(title: str, from: Start) -> Blueprint {
+    Blueprint {
+        title: title.clone(), package: slug(title), description: "Says \"hi\"", license: "MIT", guild: "",
+        address: "https://example.com/discordb", tag: "v0.1.0", from,
+    }
+}
+
+fn rows(list: str) -> Vec<str> { [l.clone() for l in list.lines() if !l.trim().is_empty()] }
+
+test "a name becomes a folder and a package that Blood accepts" {
+    assert slug("MeuBot") == "meubot" && slug("My bot!") == "my_bot" && slug("  Ação  ") == "a_o"
+    assert slug("7 Days") == "bot_7_days" && slug("🤖") == "my_bot" && slug("discordb") == "bot_discordb"
+    assert folder_name("My bot") == "My bot" && folder_name("../etc/x") == "etcx" && folder_name("///") == "my_bot"
+}
+
+test "a name that breaks out of its line is refused" {
+    let args = NewArgs {
+        name: "a\n[bot]", from: .Starter, description: "", license: "", guild: "", into: ".", library: "",
+        no_token: true, no_git: true, no_fetch: true,
+    }
+    assert (try blueprint(args)) is .Err(_)
+    args.name = ""
+    assert (try blueprint(args)) is .Err(_)
+    args.name = "Ana"
+    args.guild = "abc"
+    assert (try blueprint(args)) is .Err(_)
+    args.guild = "1234567890123456789"
+    args.library = "file:///x.git@v9"
+    let b = blueprint(args)?
+    assert b.address == "file:///x.git" && b.tag == "v9" && b.guild == "1234567890123456789"
+}
+
+test "every beginning fills its files and its settings are valid" {
+    for from in [Start.Starter, Start.Minimal, Start.Moderation] {
+        let b = sample("Ana \"the\" bot", from)
+        b.guild = "1234567890123456789"
+        let routes = ""
+        let types = ""
+        for (path, template, _) in files_of(b) {
+            let text = filled(template, b)
+            for mark in ["@title@", "@name@", "@package@", "@description@", "@license@", "@about@", "@guild@", "@address@", "@tag@", "@toolchain@"] {
+                assert !text.contains(mark)
+            }
+            if path == ROUTES { routes = text.clone() } else { types.push(text) }
+            if path == SETTINGS {
+                let s = discordb.Settings.parse(text)?
+                assert s.bot.name == "Ana \"the\" bot" && s.bot.description == "Says \"hi\"" && s.commands.guild.is_some()
+            }
+        }
+        for line in routes.lines() {
+            let l = line.trim()
+            if !l.starts_with("on.") { continue }
+            let inside = l.split("(")[1].split(")")[0].clone()
+            assert types.contains("fn $inside(")
+        }
+    }
+}
+
+test "a new project lands on the disk and never over another one" {
+    provide { Desktop } {
+        let b = sample("Ana", .Starter)
+        write_project("Ana", b)?
+        assert load("Ana/src/commands/ping.blood")? is .Some(_)
+        assert load("Ana/.env")? == .Some("DISCORD_TOKEN=\n")
+        assert (load("Ana/.gitignore")? ?? "").lines().any({ l => l == ".env" })
+        assert (try write_project("Ana", b)) is .Err(_)
+    }
+}
+
+test "a piece gets its file and its line in the routes" {
+    provide { Desktop } {
+        write_project(".", sample("Ana", .Minimal))?
+        for (kind, name) in [(Piece.Command, "give-role"), (Piece.Event, "onMessage"), (Piece.Task, "tidy up"), (Piece.Form, "report"), (Piece.Action, "accept")] {
+            assert add_piece(AddArgs { kind, name: name.clone() })? == 0
+        }
+        let routes = load(ROUTES)? ?? ""
+        for line in ["    on.command(Ping.run)?", "    on.command(GiveRole.run)?", "    on.event(on_message)?", "    on.every(std.time.seconds(3600), tidy_up)?", "    on.form(Report.run)?", "    on.action(Accept.run)?"] {
+            assert routes.lines().any({ l => l == line })
+        }
+        assert routes.ends_with("}\n")
+        assert (load("src/commands/give_role.blood")? ?? "").contains("name: \"give-role\", description: \"Give role\"")
+        assert (try add_piece(AddArgs { kind: .Command, name: "give-role" })) is .Err(_)
+        assert (try add_piece(AddArgs { kind: .Command, name: "9lives" })) is .Err(_)
+    }
+}
+
+test "every code has a whole lesson and appears once" {
+    for list in [OWN_CODES, DISCORD_CODES] {
+        let seen: Vec<str> = []
+        for row in rows(list) {
+            let p = row.split("\t")
+            assert p.len() == 5
+            for part in p { assert !part.trim().is_empty() }
+            assert !seen.contains(p[0])
+            seen.push(p[0].clone())
+        }
+    }
+    assert rows(DISCORD_CODES).len() == 263
+    assert lesson("d204") is .Some(_) && lesson(" 50013 ") is .Some(_) && lesson("4014") is .Some(_)
+    assert lesson("99") is .None && lesson("") is .None
+}
+
+test "long words wrap between words" {
+    assert wrapped("one two three", 7, "  ") == "  one two\n  three"
+    assert wrapped("onetwothree", 3, "") == "onetwothree"
+}
+
+test "the doctor closes the file with the token" {
+    provide { Desktop } {
+        std.sys.write_text(".env", "DISCORD_TOKEN=x\n")?
+        save(".gitignore", "logs/")?
+        let done = fix_files()?
+        assert done.len() >= 1
+        assert load(".gitignore")? == .Some("logs/\n.env\n")
+        assert (std.sys.Fs.stat(".env")?).mode.to_u64() & 63 == 0
+        assert fix_files()?.is_empty()
+        assert load(".env")? == .Some("DISCORD_TOKEN=x\n")
+    }
+}
+
+test "a token takes the place of the older one" {
+    assert discordb.with_secret("A=1\nDISCORD_TOKEN=old\nB=2\n", "DISCORD_TOKEN", "new") == "A=1\nDISCORD_TOKEN=new\nB=2\n"
+    assert discordb.with_secret("", "DISCORD_TOKEN", "new") == "DISCORD_TOKEN=new\n"
+}

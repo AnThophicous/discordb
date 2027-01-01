@@ -1,0 +1,283 @@
+namespace toolkit
+
+const TOML_TEMPLATE: str = r#"
+[bot]
+name = @title@
+version = "0.1.0"
+description = @description@
+license = @license@
+authors = []
+
+[presence]
+status = "online"
+activity = "listening"
+text = "/ping"
+
+[commands]
+sync = true
+@guild@
+[logs]
+level = "info"
+file = "logs/bot.log"
+max_mb = 10
+keep = 5
+
+[replies]
+error = "Something went wrong."
+gone = "This isn't available any more."
+cooldown = "Try again in {seconds} seconds."
+
+[warnings]
+show = false
+"#
+
+const PACKAGE_TEMPLATE: str = r#"
+Package {
+    name: "@package@"
+    version: "0.1.0"
+    src: "src"
+    entry: "@package@.main"
+    toolchain: "@toolchain@"
+    deps: [
+        Dep {
+            name: "discordb"
+            source: .Git { url: "@address@", tag: "@tag@" }
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+        }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+    ]
+    grants: [
+        Grant { via: ["discordb", "config"], source: .Blood, caps: [.Env, .Fs] }
+        Grant { via: ["discordb", "http"], source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Grant { via: ["discordb", "http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["discordb", "http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+        Grant { via: ["discordb", "tls"], source: .Blood, caps: [.Fs] }
+    ]
+}
+"#
+
+const GITIGNORE_TEMPLATE: str = r#"
+.env
+.env.new
+.blood/
+.discordb/
+logs/
+"#
+
+const README_TEMPLATE: str = r##"
+# @name@
+
+@about@
+
+It is written in [Blood](https://github.com/anomalyco/blood) with [discordb](https://github.com/AnThophicous/discordb).
+
+## Run it
+
+```sh
+discordb token
+discordb dev
+```
+
+`discordb token` asks for the token of the bot, which is under Bot at https://discord.com/developers/applications, and saves it in `.env`.
+`discordb doctor` says what is missing when something doesn't work.
+
+## Where things are
+
+- `discord.toml`: the name, the presence, the log
+- `src/routes.blood`: every command, button, form and event the bot answers to
+- `src/commands/`, `src/actions/`, `src/forms/`, `src/events/`: one file for each of them
+"##
+
+const MAIN_TEMPLATE: str = r#"
+namespace @package@
+
+pub fn main() -> u8 {
+    provide { tls.awslc.Sys, tls.awslc.Live, discordb.Live } {
+        discordb.run { mut on => try routes(mut on) }
+    }
+}
+"#
+
+const MINIMAL_ROUTES: str = r#"
+namespace @package@
+
+fn routes(mut on: discordb.Router) needs { discordb.Tools } fails { discordb.Error } {
+    on.command(Ping.run)?
+}
+"#
+
+const STARTER_ROUTES: str = r#"
+namespace @package@
+
+fn routes(mut on: discordb.Router) needs { discordb.Tools } fails { discordb.Error } {
+    on.command(Ping.run)?
+    on.command(Hello.run)?
+    on.command(Idea.run)?
+    on.action(WaveBack.run)?
+    on.form(IdeaForm.run)?
+    on.start(ready)?
+}
+"#
+
+const MODERATION_ROUTES: str = r#"
+namespace @package@
+
+fn routes(mut on: discordb.Router) needs { discordb.Tools } fails { discordb.Error } {
+    on.command(Ping.run)?
+    on.command(Ban.run)?
+    on.command(Kick.run)?
+    on.command(Quiet.run)?
+    on.command(Clear.run)?
+}
+"#
+
+const PING_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "See if the bot is awake")
+struct Ping {}
+
+fn Ping.run(_: Ping, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.reply("Pong! ${discordb.health().latency_ms()} ms")?
+}
+"#
+
+const HELLO_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Say hello to someone", cooldown: 5)
+struct Hello {
+    @discordb.Command(description: "Who gets the hello")
+    who: Option<discordb.User>,
+}
+
+fn Hello.run(c: Hello, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    let friend = c.who ?? ctx.user
+    let card = discordb.embed("Hello, ${friend.name()}!").description("Press the button to wave back.").color(0x5865F2)
+    ctx.reply(discordb.draft(card).buttons([discordb.button(WaveBack { to: friend.id })]))?
+}
+"#
+
+const WAVE_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Action)
+@discordb.Action(label: "Wave back", emoji: "👋", style: .Primary)
+struct WaveBack { to: discordb.UserId }
+
+fn WaveBack.run(a: WaveBack, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.update("${ctx.user.name()} waved at ${a.to.mention()}.")?
+}
+"#
+
+const IDEA_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Send an idea")
+struct Idea {}
+
+fn Idea.run(_: Idea, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.open(IdeaForm { title: "", details: "" })?
+}
+
+@derive(discordb.Form)
+@discordb.Form(title: "Your idea")
+struct IdeaForm {
+    @discordb.Form(label: "Name it", max_length: 80)
+    title: str,
+    @discordb.Form(label: "Tell us more", long: true, max_length: 1000)
+    details: str,
+}
+
+fn IdeaForm.run(idea: IdeaForm, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.reply(discordb.embed(idea.title).description(idea.details).color(0x57F287))?
+}
+"#
+
+const READY_TEMPLATE: str = r#"
+namespace @package@
+
+fn ready() needs { discordb.Tools } fails { discordb.Error } {
+    discordb.log("Ready to answer")
+}
+"#
+
+const BAN_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Ban someone from the server", permission: .BanMembers, bot_permission: .BanMembers, private: true)
+struct Ban {
+    @discordb.Command(description: "Who leaves")
+    who: discordb.UserId,
+    @discordb.Command(description: "Why, for the audit log", max_length: 400)
+    reason: Option<str>,
+    @discordb.Command(description: "How many hours of messages to delete", max: 168)
+    delete_hours: u64 = 0,
+}
+
+fn Ban.run(c: Ban, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.guild()?.ban(c.who, reason: c.reason ?? "", delete_hours: c.delete_hours)?
+    ctx.reply("${c.who.mention()} is banned.")?
+}
+"#
+
+const KICK_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Take someone out of the server", permission: .KickMembers, bot_permission: .KickMembers, private: true)
+struct Kick {
+    @discordb.Command(description: "Who leaves")
+    who: discordb.UserId,
+    @discordb.Command(description: "Why, for the audit log", max_length: 400)
+    reason: Option<str>,
+}
+
+fn Kick.run(c: Kick, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.guild()?.kick(c.who, c.reason ?? "")?
+    ctx.reply("${c.who.mention()} is out.")?
+}
+"#
+
+const QUIET_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Keep someone from talking for a while", permission: .ModerateMembers, bot_permission: .ModerateMembers, private: true)
+struct Quiet {
+    @discordb.Command(description: "Who stays quiet")
+    who: discordb.UserId,
+    @discordb.Command(description: "For how long, such as 10m, 2h or 7d")
+    span: std.time.Duration,
+    @discordb.Command(description: "Why, for the audit log", max_length: 400)
+    reason: Option<str>,
+}
+
+fn Quiet.run(c: Quiet, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.guild()?.timeout(c.who, c.span, c.reason ?? "")?
+    ctx.reply("${c.who.mention()} is quiet for now.")?
+}
+"#
+
+const CLEAR_TEMPLATE: str = r#"
+namespace @package@
+
+@derive(discordb.Command)
+@discordb.Command(description: "Delete the last messages of this channel", permission: .ManageMessages, bot_permission: .ManageMessages, private: true)
+struct Clear {
+    @discordb.Command(description: "How many, up to 100", min: 1, max: 100)
+    count: u64,
+}
+
+fn Clear.run(c: Clear, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.defer()?
+    let channel = ctx.channel()?
+    let ids = [m.id for m in channel.messages(limit: c.count)?]
+    channel.delete_messages(ids, "asked by ${ctx.user.name()}")?
+    ctx.reply("${ids.len()} messages are gone.")?
+}
+"#
