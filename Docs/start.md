@@ -4,7 +4,7 @@ From nothing to a bot that answers. It takes [Blood](https://github.com/anomalyc
 
 ## 1. Install `discordb`
 
-On Linux, macOS or Termux:
+On Linux or macOS:
 
 ```sh
 curl -fsSL https://anthophicous.github.io/discordb/install.sh | sh

@@ -17,7 +17,7 @@ It works from any folder inside the project. `discordb COMMAND --help` shows the
 | `discordb invite` | The address that adds the bot to a server, with the permissions its commands need |
 | `discordb status` | How the running bot is doing |
 | `discordb logs -f` | Follows the log |
-| `discordb update` | Moves the bot to the version of discordb that came with the command |
+| `discordb update` | Moves the bot to the version of discordb that came with the command, and to the Blood it needs |
 | `discordb deploy` | Prepares the bot to [stay on](hosting.md), on Linux, macOS or Windows |
 | `discordb info` | The versions in use |
 

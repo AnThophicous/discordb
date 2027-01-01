@@ -21,7 +21,7 @@ for arch in x64 arm64; do
   for shell in bash zsh fish; do "work/x64/discordb" --completions "$shell" > "$folder/discordb.$shell"; done
   export FOLDER=$folder GO_ARCH=$go VERSION=$version
   envsubst < tools/release/nfpm.yaml > "$folder/nfpm.yaml"
-  for kind in deb rpm apk archlinux; do nfpm package --config "$folder/nfpm.yaml" --packager "$kind" --target dist/; done
+  for kind in deb rpm archlinux; do nfpm package --config "$folder/nfpm.yaml" --packager "$kind" --target dist/; done
   app=$folder/discordb.AppDir
   mkdir -p "$app/usr/bin"
   cp "$folder/discordb" "$app/usr/bin/"

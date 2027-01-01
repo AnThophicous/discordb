@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+discordb on Blood 0.0.30, for computers that run a bot.
+
+- Built and tested with Blood 0.0.30, which new projects use. 0.0.28 and 0.0.29 still build it.
+- Blood 0.0.30 refuses a project that asks for an older version, so a bot made with discordb 0.2.0 stops building after you update Blood. Install this version and run `discordb update` in the folder of the bot: it now raises the version of Blood in `package.blood` too.
+- On Mac it needs macOS 26 or later. macOS 15 is no longer tried.
+- There are no files for Android. In Termux, install a Linux with `proot-distro` and use discordb there.
+- There is no `.apk` of Alpine any more. The installer and the `static` files work on Alpine as before.
+
+Nothing changes in the code of your bot.
+
 ## 0.2.0
 
 discordb for every system Blood reaches, and a site.

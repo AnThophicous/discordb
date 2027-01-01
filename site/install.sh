@@ -13,15 +13,17 @@ stop() {
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64 | Linux/amd64) target=linux-x64-static ;;
   Linux/aarch64 | Linux/arm64) target=linux-arm64-static ;;
-  Darwin/*) target=macos-universal ;;
+  Darwin/*)
+    mac=$(sw_vers -productVersion)
+    [ "${mac%%.*}" -ge 26 ] || stop "it needs macOS 26 or later, and this is macOS $mac"
+    target=macos-universal
+    ;;
   MINGW* | MSYS* | CYGWIN*) stop "on Windows, run this in PowerShell: irm https://anthophicous.github.io/discordb/install.ps1 | iex" ;;
   *) stop "there is no file for $(uname -s) on $(uname -m). See https://anthophicous.github.io/discordb/docs/computers.html" ;;
 esac
 
-if [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2> /dev/null || true)" = Android ]; then
-  [ "$target" = linux-arm64-static ] || stop "on Android it needs a 64-bit ARM processor"
-  target=android-arm64
-  to=${DISCORDB_TO:-$PREFIX/bin}
+if [ "$(uname -o 2> /dev/null || true)" = Android ]; then
+  stop "there is no file for Android. In Termux, install a Linux with proot-distro and run this inside it"
 fi
 
 fetch() {

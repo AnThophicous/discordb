@@ -21,10 +21,34 @@ fn with_tag(package: str, tag: str) -> Option<(str, str)> {
     .Some((old, "${std.text.join(out, "\n")}\n"))
 }
 
+fn numbers(version: str) -> Option<Vec<i64>> {
+    let out: Vec<i64> = []
+    for part in version.split(".") { out.push(std.num.parse_i64(part) catch { _ => return .None }) }
+    if out.len() == 3 { .Some(out) } else { .None }
+}
+
+fn is_before(version: str, other: str) -> bool {
+    let (.Some(a), .Some(b)) = (numbers(version), numbers(other)) else { return false }
+    for i in 0..3 { if a[i] != b[i] { return a[i] < b[i] } }
+    false
+}
+
+fn with_toolchain(package: str) -> Option<(str, str)> {
+    for line in package.lines() {
+        if !line.trim().starts_with("toolchain: \"") { continue }
+        let asked = line.split("\"")[1].clone()
+        if !is_before(asked, TOOLCHAIN) { return .None }
+        return .Some((asked.clone(), std.text.replace(package, "toolchain: \"$asked\"", "toolchain: \"$TOOLCHAIN\"")))
+    }
+    .None
+}
+
 fn update(args: UpdateArgs) -> u8 needs { Desk } fails { Trouble } {
     let tag = if args.to.is_empty() { "v${discordb.VERSION}" } else { args.to.clone() }
     let text = load(PACKAGE)? ?? fail trouble("There is no $PACKAGE here.")
     let (old, changed) = with_tag(text, tag) ?? fail trouble("$PACKAGE doesn't say which version of discordb it uses.", "Look for `tag:` in the line of discordb.")
+    let newer = with_toolchain(changed)
+    if newer is .Some((_, raised)) { changed = raised.clone() }
     let lock = load("package.lock")?
     save(PACKAGE, changed)?
     if lock.is_some() { std.sys.Fs.remove("package.lock") catch { e => fail from_io("package.lock can't be replaced", e) } }
@@ -35,5 +59,6 @@ fn update(args: UpdateArgs) -> u8 needs { Desk } fails { Trouble } {
         fail trouble("discordb $tag couldn't be fetched, and nothing changed.", "See if the version exists and if this computer reaches the internet.")
     }
     say(if old == tag { "The bot already used discordb $tag, and now has its latest files." } else { "The bot went from discordb $old to $tag. `discordb dev` tells if something in it has to change." })
+    if newer is .Some((asked, _)) { say("$PACKAGE asked for Blood $asked and now asks for $TOOLCHAIN.") }
     0
 }

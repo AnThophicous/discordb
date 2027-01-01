@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -26,13 +26,17 @@ jobs:
       - run: blood check --all-errors
       - run: blood test
   older-blood:
-    name: Blood 0.0.28
+    name: Blood ${{ matrix.blood }}
+    strategy:
+      fail-fast: false
+      matrix:
+        blood: ["0.0.28", "0.0.29"]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - run: |
-          sed -i 's/toolchain: ".*"/toolchain: "0.0.28"/' workspace.blood
+          sed -i 's/toolchain: ".*"/toolchain: "${{ matrix.blood }}"/' workspace.blood
           rm package.lock
       - uses: ./.github/actions/blood
       - run: blood pkg lock

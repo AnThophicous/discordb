@@ -91,7 +91,7 @@ fn filled(template: str, b: Blueprint) -> str {
     out
 }
 
-const TOOLCHAIN: str = "0.0.29"
+const TOOLCHAIN: str = "0.0.30"
 
 fn files_of(b: Blueprint) -> Vec<(str, str, str)> {
     let out: Vec<(str, str, str)> = [

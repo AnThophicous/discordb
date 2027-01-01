@@ -8,14 +8,15 @@ There are two programs. `discordb` makes and examines bots. The compiler of Bloo
 | Linux, x64 without AVX2 | Yes, the `baseline` or `static` file | [With a way around](#older-processors) |
 | Linux, ARM of 64 bits | Yes | Yes, with glibc |
 | Alpine, Void with musl | Yes, the `static` file | No: the compiler needs glibc |
-| macOS 15 or later, Apple silicon | Yes | Yes |
-| macOS 15 or later, Intel | Yes | No |
+| macOS 26 or later, Apple silicon | Yes | Yes |
+| macOS 26 or later, Intel | Yes | No |
 | Windows 10 or later, x64 | Yes | Yes. The Windows compiler is experimental |
 | Windows on ARM | Yes, the `baseline` file | Not tried |
-| Android, in Termux | Yes | No |
+| macOS 15 or earlier | No | No |
+| Android | No. In Termux, install a Linux with `proot-distro` and use it there | No |
 | 32 bits, RISC-V, FreeBSD | No: Blood doesn't build for them | No |
 
-Before a version is published, its files are started on 22 Linux images, on macOS 15 and 26, on Windows Server 2022 and 2025 and on Windows 11 for ARM. There they make a project, ask Discord a question over the internet and have to get the answer. Android is tried in the image of Termux, not on a phone, and Windows 10 isn't tried.
+Before a version is published, its files are started on 22 Linux images, on macOS 26, on Windows Server 2022 and 2025 and on Windows 11 for ARM. There they make a project, ask Discord a question over the internet and have to get the answer. Windows 10 and a Linux inside Termux aren't tried.
 
 Where a bot can't be built, `discordb new`, `add`, `explain`, `token`, `intents`, `invite` and `doctor` work. Build the bot on another computer and copy the file.
 
@@ -27,7 +28,7 @@ The [releases page](https://github.com/AnThophicous/discordb/releases) has them 
 - `linux-x64` and `linux-arm64` use the glibc of the system, 2.28 or later.
 - `linux-x64-baseline` and `windows-x64-baseline` run on processors without AVX2.
 - `macos-universal` runs on both kinds of Mac.
-- `.deb`, `.rpm`, `.apk` and `.pkg.tar.zst` install with the package manager and bring the completions of the shell. They aren't signed.
+- `.deb`, `.rpm` and `.pkg.tar.zst` install with the package manager and bring the completions of the shell. They aren't signed.
 
 `SHA256SUMS.txt` has the sum of each file.
 

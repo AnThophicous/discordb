@@ -11,7 +11,7 @@ if (wave) {
 const yours = document.querySelector("[data-yours]");
 if (yours) {
   const about = `${navigator.userAgentData?.platform ?? ""} ${navigator.userAgent}`;
-  const kind = /Android/i.test(about) ? "android" : /Win/i.test(about) ? "windows" : /Mac/i.test(about) && navigator.maxTouchPoints < 2 ? "macos" : /Linux|X11/i.test(about) ? "linux" : "";
+  const kind = /Android/i.test(about) ? "" : /Win/i.test(about) ? "windows" : /Mac/i.test(about) && navigator.maxTouchPoints < 2 ? "macos" : /Linux|X11/i.test(about) ? "linux" : "";
   const group = kind && document.querySelector(`[data-system="${kind}"]`);
   if (group) {
     group.classList.add("yours");

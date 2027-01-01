@@ -1,7 +1,7 @@
 # discordb
 
-[![Blood 0.0.29](https://img.shields.io/badge/Blood-0.0.29-a3122a)](https://github.com/anomalyco/blood)
-[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-5865f2)](CHANGELOG.md)
+[![Blood 0.0.30](https://img.shields.io/badge/Blood-0.0.30-a3122a)](https://github.com/anomalyco/blood)
+[![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-5865f2)](CHANGELOG.md)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-444)](LICENSE)
 
 discordb is a framework for writing Discord bots in [Blood](https://github.com/anomalyco/blood). A command is a struct, its options are the fields, and the compiler checks them. The `discordb` command makes the project, runs it while you write, and finds what is wrong.
@@ -28,7 +28,7 @@ fn Hello.run(c: Hello, ctx: discordb.Context) needs { discordb.Tools } fails { d
 
 ## Install
 
-On Linux, macOS or Termux:
+On Linux or macOS:
 
 ```sh
 curl -fsSL https://anthophicous.github.io/discordb/install.sh | sh

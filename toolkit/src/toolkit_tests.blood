@@ -134,6 +134,15 @@ test "the version changes only in the line of discordb" {
     assert with_tag("Package {}", "v1").is_none()
 }
 
+fn asks(version: str) -> str { "Package {\n    toolchain: \"$version\"\n}\n" }
+
+test "an update raises an older Blood and leaves a newer one" {
+    let (old, text) = with_toolchain(asks("0.0.9")) ?? return assert false
+    assert old == "0.0.9" && text == asks(TOOLCHAIN)
+    for v in [TOOLCHAIN, "0.1.0", "1.0.0", "local"] { assert with_toolchain(asks(v)).is_none() }
+    assert with_toolchain("Package {}").is_none()
+}
+
 test "the service points to the folder of the bot" {
     let text = service_for(.Linux, Hosted { title: "Ana", package: "ana", user: "ana", folder: "/home/ana/100% Bot" }).text
     assert text.contains("User=ana\nWorkingDirectory=/home/ana/100%% Bot\nExecStart=\"/home/ana/100%% Bot/.discordb/bot\"")
