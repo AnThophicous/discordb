@@ -38,7 +38,7 @@ pub enum Toolkit {
 }
 
 pub bundle Desk = {
-    discordb.Bot, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty,
+    discordb.Bot, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Tty,
 }
 
 pub fn main() -> u8 {

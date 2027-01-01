@@ -19,7 +19,8 @@ test "a healthy bot only gets good news" {
         save("discord.toml", "[bot]\nname = \"Ana\"\n")
         save(".env", "DISCORD_TOKEN=$TOKEN_TEST\n")
         save(".gitignore", ".discordb/\n.env\n")
-        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":557056,"approximate_guild_count":3}"#)
+        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":557056}"#)
+        answers(.Get, "/users/@me/guilds", r#"[{"id":"5","name":"A"}]"#)
         answers(.Get, "/gateway/bot", r#"{"url":"wss://x","shards":1,"session_start_limit":{"total":1000,"remaining":999,"reset_after":1}}"#)
         answers(.Get, "/applications/2/commands", r#"[{"id":"18","name":"ping"}]"#)
         let plan = BotPlan { commands: [PlannedCommand { name: "ping", description: "Answers pong" }], intents: 1 << 15 }
@@ -34,7 +35,8 @@ test "every trap of the portal is named with its way out" {
     provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
         save("discord.toml", "[bto]\nname = \"Ana\"\n")
         save(".env", "DISCORD_TOKEN=$TOKEN_TEST\n")
-        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":0,"approximate_guild_count":0,"bot_require_code_grant":true,"interactions_endpoint_url":"https://example.com/x"}"#)
+        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":0,"bot_require_code_grant":true,"interactions_endpoint_url":"https://example.com/x"}"#)
+        answers(.Get, "/users/@me/guilds", "[]")
         answers(.Get, "/gateway/bot", r#"{"url":"wss://x","shards":1,"session_start_limit":{"total":1000,"remaining":3,"reset_after":1}}"#)
         answers(.Get, "/applications/2/commands", r#"[{"id":"18","name":"old"}]"#)
         let plan = BotPlan { commands: [PlannedCommand { name: "give_role", description: "Give role" }], intents: 1 << 1 | 1 << 15 }

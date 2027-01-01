@@ -29,46 +29,75 @@ fn newest_in(dir: str, mut last: i64) needs { std.sys.Fs } {
     }
 }
 
-fn develop(args: DevArgs) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Trouble } {
-    let pause = std.time.millis(std.num.max(args.every, 100).to_i64())
+enum Outcome { Told, Newer, Ended(u8) }
+
+bundle Workshop = { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+
+fn develop(args: DevArgs) -> u8 needs { Workshop } fails { Trouble } {
+    let pause_ns = std.num.clamp(args.every, 100, 60_000) * 1_000_000
+    let watcher = std.sys.Signals.open([.Int, .Term]) catch { e => fail from_io("Ctrl+C can't be heard", e) }
+    let ended = try keep_developing(watcher, pause_ns)
+    watcher.close() catch { _ => () }
+    ended?
+}
+
+fn keep_developing(watcher: std.sys.SignalWatcher, pause_ns: u64) -> u8 needs { Workshop } fails { Trouble } {
+    let seen = newest_change()
+    let ready = builds("")
     loop {
-        let seen = newest_change()
-        let built = try build(false)
-        if built is .Err(t) {
-            say("${t.why} ${t.fix}")
-            wait_for_change(seen, pause)
-            say("Something changed. Building again.")
-            continue
+        while !ready {
+            if !changed(watcher, seen, pause_ns) { return 0 }
+            seen = newest_change()
+            ready = builds("")
         }
         let child = std.sys.spawn_io(std.sys.command("./$BINARY"), shared_screen()) catch { e => fail cant_start(BINARY, e) }
-        let end = follow_child(move child, seen, pause)?
-        if end is .Some(code) {
-            say("The bot ended with $code. It starts again when a file changes.")
-            wait_for_change(seen, pause)
+        match follow_child(watcher, move child, mut seen, pause_ns) {
+            .Told => return 0,
+            .Newer => (),
+            .Ended(code) => {
+                say("The bot ended with $code. It starts again when a file changes.")
+                ready = false
+            },
         }
-        say("Something changed. Building again.")
     }
 }
 
-fn wait_for_change(seen: i64, pause: std.time.Duration) needs { std.sys.Clock, std.sys.Fs } {
-    while newest_change() == seen { std.sys.Clock.sleep(pause) }
+fn builds(otherwise: str) -> bool needs { Workshop } {
+    let built = try build(false)
+    if built is .Err(t) { say("${t.why} ${t.fix}$otherwise") }
+    built is .Ok(_)
+}
+
+fn told(watcher: std.sys.SignalWatcher, pause_ns: u64) -> bool needs { std.sys.Signals } {
+    let heard = std.sys.Signals.wait(watcher, .Some(pause_ns)) catch { _ => .None }
+    heard.is_some()
+}
+
+fn changed(watcher: std.sys.SignalWatcher, seen: i64, pause_ns: u64) -> bool needs { std.sys.Fs, std.sys.Signals } {
+    while newest_change() == seen { if told(watcher, pause_ns) { return false } }
+    true
 }
 
 fn follow_child(
-    move child: std.sys.IoChild, seen: i64, pause: std.time.Duration,
-) -> Option<u8> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Trouble } {
+    watcher: std.sys.SignalWatcher, move child: std.sys.IoChild, mut seen: i64, pause_ns: u64,
+) -> Outcome needs { Workshop } {
     loop {
+        if told(watcher, pause_ns) { stop_child(move child); return .Told }
         let end = child.try_wait() catch { _ => .None }
         if end is .Some(e) {
-            let code = exit_code(e)
             child.abort()
-            return .Some(code)
+            return .Ended(exit_code(e))
         }
-        if newest_change() != seen { break }
-        std.sys.Clock.sleep(pause)
+        let now = newest_change()
+        if now == seen { continue }
+        seen = now
+        say("Something changed.")
+        if builds(" The bot from before goes on.") { stop_child(move child); return .Newer }
     }
+}
+
+fn stop_child(move child: std.sys.IoChild) needs { std.sys.Process } {
     std.sys.Process.kill(child.pid().to_u64(), 15) catch { _ => () }
     let gone = child.wait_within(15_000_000_000) catch { _ => .None }
     if gone.is_none() { child.abort() } else { let _ = child.wait() catch { _ => .Unknown } }
-    .None
 }

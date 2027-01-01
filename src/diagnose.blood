@@ -79,6 +79,7 @@ pub fn diagnose(plan: Option<BotPlan> = .None) -> Vec<Check> needs { Inspection 
     }
     add_check(mut out, "Discord", .Good, "the token belongs to ${app.name}", "")
     inspect_application(mut out, app, plan)
+    inspect_servers(mut out, app.id, plan)
     inspect_starts(mut out)
     if plan is .Some(p) { inspect_commands(mut out, app, settings, p) }
     out
@@ -159,16 +160,21 @@ priv fn inspect_application(mut out: Vec<Check>, app: Application, plan: Option<
     if app.bot_require_code_grant {
         add_check(mut out, "Invite", .Bad, "Requires OAuth2 Code Grant is on, so people can't add the bot", "Turn it off at https://discord.com/developers/applications, under Bot.")
     }
-    let set = if plan is .Some(p) { p.permissions } else { Permissions {} }
-    match app.approximate_guild_count {
-        .Some(0) => add_check(mut out, "Servers", .Careful, "the bot isn't in any server", "Add it with ${invite_url(app.id, set)}"),
-        .Some(n) => add_check(mut out, "Servers", .Good, "the bot is in $n ${if n == 1 { "server" } else { "servers" }}", ""),
-        .None => (),
-    }
     let .Some(p) = plan else { return }
     for s in privileged_switches(app.flags, p.intents) {
         if s.needed && !s.on { add_check(mut out, "Intents", .Bad, "${s.name} is off, and the bot listens to something that needs it", "Run `discordb intents --enable`.") }
         if s.needed && s.on { add_check(mut out, "Intents", .Good, "${s.name} is on", "") }
+    }
+}
+
+priv fn inspect_servers(mut out: Vec<Check>, id: ApplicationId, plan: Option<BotPlan>) needs { Bot } {
+    let n = match try my_guilds() { .Ok(list) => list.len(), .Err(_) => return }
+    if n == 0 {
+        let set = if plan is .Some(p) { p.permissions } else { Permissions {} }
+        add_check(mut out, "Servers", .Careful, "the bot isn't in any server", "Add it with ${invite_url(id, set)}")
+    } else {
+        let many = if n == 1 { "1 server" } else if n < 200 { "$n servers" } else { "200 servers or more" }
+        add_check(mut out, "Servers", .Good, "the bot is in $many", "")
     }
 }
 
@@ -186,7 +192,7 @@ priv fn inspect_commands(mut out: Vec<Check>, app: Application, settings: Settin
     let before = out.len()
     for c in plan.commands {
         if c.r#type == .Slash && c.description == readable_name(c.name) {
-            add_check(mut out, "Commands", .Careful, "/${c.name} has no description, so people only see its name", "Write `@discordb.Command(description: \"...\")` over it.")
+            add_check(mut out, "Commands", .Careful, "people see nothing about /${c.name} but its name", "Say what it does in `description:`, over the struct of the command.")
         }
     }
     let known = match try app.id.commands(settings.commands.guild) {
