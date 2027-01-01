@@ -11,3 +11,4 @@ __pycache__/
 *.db
 Internal-Docs/
 Searches/
+node_modules/

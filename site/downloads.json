@@ -1,0 +1,28 @@
+[
+  { "system": "linux", "name": "Linux", "files": [
+    { "for": "Any distribution, when in doubt", "file": "discordb-@version@-linux-x64-static.tar.gz" },
+    { "for": "Processors from 2013 or later", "file": "discordb-@version@-linux-x64.tar.gz" },
+    { "for": "Older processors, without AVX2", "file": "discordb-@version@-linux-x64-baseline.tar.gz" },
+    { "for": "Raspberry Pi 3, 4, 5 and ARM servers", "file": "discordb-@version@-linux-arm64.tar.gz" },
+    { "for": "Alpine and others on ARM", "file": "discordb-@version@-linux-arm64-static.tar.gz" }
+  ] },
+  { "system": "linux", "name": "Linux packages", "files": [
+    { "for": "Debian, Ubuntu, Mint", "file": "discordb_@version@_amd64.deb", "also": "discordb_@version@_arm64.deb" },
+    { "for": "Fedora, RHEL, openSUSE", "file": "discordb-@version@-1.x86_64.rpm", "also": "discordb-@version@-1.aarch64.rpm" },
+    { "for": "Alpine", "file": "discordb_@version@_x86_64.apk", "also": "discordb_@version@_aarch64.apk" },
+    { "for": "Arch, Manjaro", "file": "discordb-@version@-1-x86_64.pkg.tar.zst", "also": "discordb-@version@-1-aarch64.pkg.tar.zst" },
+    { "for": "One file for any desktop", "file": "discordb-@version@-x86_64.AppImage", "also": "discordb-@version@-aarch64.AppImage" }
+  ] },
+  { "system": "macos", "name": "macOS", "files": [
+    { "for": "Any Mac with macOS 15 or later", "file": "discordb-@version@-macos-universal.tar.gz" },
+    { "for": "Apple silicon only", "file": "discordb-@version@-macos-arm64.tar.gz" },
+    { "for": "Intel only", "file": "discordb-@version@-macos-x64.tar.gz" }
+  ] },
+  { "system": "windows", "name": "Windows", "files": [
+    { "for": "Windows 10 or later", "file": "discordb-@version@-windows-x64.zip" },
+    { "for": "Without AVX2, or on ARM", "file": "discordb-@version@-windows-x64-baseline.zip" }
+  ] },
+  { "system": "android", "name": "Android", "files": [
+    { "for": "In Termux, 64-bit", "file": "discordb-@version@-android-arm64.tar.gz" }
+  ] }
+]

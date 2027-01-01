@@ -1,0 +1,41 @@
+.manual { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46rem) minmax(0, 1fr); gap: 0 clamp(1.5rem, 3vw, 3rem); padding: 7.5rem var(--gutter) var(--pause); max-width: 100rem; margin-inline: auto; }
+.shelf { justify-self: start; width: min(100%, 16rem); align-self: start; position: sticky; top: 6.5rem; max-height: calc(100svh - 8rem); overflow-y: auto; font-size: .9375rem; padding: 4px 1rem 4px 4px; scrollbar-width: thin; }
+.shelf h2 { font-size: .9375rem; letter-spacing: 0; line-height: 1.4; margin: 1.5rem 0 .3rem; }
+.shelf ul { list-style: none; padding: 0; }
+.shelf a { display: block; padding: .22rem 0; color: var(--quiet); text-decoration: none; }
+.shelf a:hover { color: var(--ink); }
+.shelf a[aria-current] { color: var(--blood); }
+.seek { width: 100%; font: inherit; color: var(--ink); background: var(--raised); border: 1px solid #5c658f; border-radius: 12px; padding: .6rem .85rem; }
+.seek::placeholder { color: var(--quiet); opacity: 1; }
+.found a strong { display: block; color: var(--ink); font-weight: 500; }
+.page { grid-column: 2; min-width: 0; }
+.page h1 { font-size: clamp(2.25rem, 4.6vw, 3.5rem); line-height: 1.02; letter-spacing: -.04em; margin-bottom: 1.5rem; }
+.page h2 { font-size: 1.75rem; letter-spacing: -.025em; line-height: 1.2; margin: 3.25rem 0 1rem; }
+.page h3 { font-size: 1.25rem; letter-spacing: -.01em; line-height: 1.3; margin: 2.25rem 0 .6rem; }
+.page p, .page ul, .page ol, .page table, .page pre { margin-bottom: 1.1rem; }
+.page ul, .page ol { padding-left: 1.35rem; }
+.page li { margin-bottom: .35rem; }
+.page a { color: var(--blue); overflow-wrap: anywhere; }
+.page h2 a, .page h3 a { color: inherit; text-decoration: none; }
+.page code { font-size: .89em; color: var(--ink); background: var(--raised); border-radius: 6px; padding: .12em .36em; overflow-wrap: anywhere; }
+.page pre { background: var(--raised); border-radius: var(--radius); padding: 1.15rem 1.35rem; overflow-x: auto; line-height: 1.65; font-size: .9375rem; }
+.page pre code { background: none; padding: 0; font-size: 1em; overflow-wrap: normal; color: #d9def5; }
+.page pre .s { color: #ffb3a8; }
+.page pre .k { color: var(--blue); }
+.page pre .a { color: var(--blood); }
+.table { overflow-x: auto; margin-bottom: 1.1rem; }
+.page table { border-collapse: collapse; width: 100%; margin: 0; font-size: .9688rem; }
+.page th { text-align: left; font-weight: 600; }
+.page th, .page td { padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.page table code { overflow-wrap: normal; }
+.turn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: .9375rem; }
+.shelf summary { display: none; }
+@media (max-width: 72rem) {
+  .manual { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+}
+@media (max-width: 52rem) {
+  .manual { grid-template-columns: minmax(0, 1fr); padding-top: 6rem; }
+  .page { grid-column: 1; }
+  .shelf { position: static; width: 100%; max-height: none; margin-bottom: 2.5rem; padding-right: 4px; }
+  .shelf summary { display: block; margin-top: .75rem; padding: .5rem 0; cursor: pointer; color: var(--ink); }
+}

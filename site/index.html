@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>discordb: Discord bots, written in Blood</title>
+<meta name="description" content="A free framework for making Discord bots in Blood. Typed commands, buttons, forms and events, and one command that creates, runs and examines your bot.">
+<link rel="canonical" href="@address@/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Discord bots, written in Blood">
+<meta property="og:description" content="A free framework for making Discord bots in Blood, a new compiled language.">
+<meta property="og:url" content="@address@/">
+<meta property="og:image" content="@address@/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0c16">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="mark.js"></script>
+<script type="module" src="page.js"></script>
+</head>
+<body class="landing">
+<a class="skip" href="#main">Skip to the text</a>
+@nav@
+<main id="main">
+  <section class="hero">
+    <canvas data-level="0.5" data-roof="84" aria-hidden="true"></canvas>
+    <div class="hero-words">
+      <h1>Discord bots, <span class="nowrap">written in Blood</span></h1>
+      <p>discordb is a free framework for making Discord bots in Blood, a new compiled language. You say what the bot answers, and the compiler checks it before your server does.</p>
+      <div class="doors">
+        <a class="door" href="docs/start.html">Make your first bot</a>
+        <a class="side-door" href="https://github.com/AnThophicous/discordb">See the code on GitHub</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="pairs axis" aria-labelledby="pairs">
+    <header>
+      <h2 id="pairs">Every line becomes something people can see</h2>
+      <p>Your code on one side. On the other, what it turns into on Discord.</p>
+    </header>
+    <div class="pair">
+      <pre class="code"><code>@discordb.Command(description: <i>"Say hello to someone"</i>)
+<b>struct Hello</b> {</code></pre>
+      <div class="sight">
+        <div class="entry"><span><strong>/hello</strong><small>Say hello to someone</small></span><small>My bot</small></div>
+      </div>
+    </div>
+    <div class="pair">
+      <pre class="code"><code>    <b>who: discordb.User</b>,
+}</code></pre>
+      <div class="sight">
+        <div class="typing"><strong>/hello</strong><span class="option"><small>who</small>@Ana</span></div>
+      </div>
+    </div>
+    <div class="pair">
+      <pre class="code"><code>ctx.<b>reply</b>(<i>"Hello, ${c.who.name()}!"</i>)?</code></pre>
+      <div class="sight">
+        <div class="message"><img src="icon.svg" alt="" width="40" height="40"><div><strong>My bot</strong><p>Hello, Ana!</p></div></div>
+      </div>
+    </div>
+    <div class="pair">
+      <pre class="code"><code>fn <b>WaveBack.run</b>(a: WaveBack, ctx: discordb.Context) … {
+    ctx.<b>update</b>(<i>"${ctx.user.name()} waved back."</i>)?
+}</code></pre>
+      <div class="sight">
+        <div class="message" data-wave><img src="icon.svg" alt="" width="40" height="40"><div aria-live="polite"><strong>My bot</strong><p>Hello, Ana!</p><button type="button">Wave back</button></div></div>
+      </div>
+    </div>
+    <p class="after">An option Discord would refuse, or a button with nothing behind it, stops the build. The mistake shows up on your screen, not in the server.</p>
+  </section>
+
+  <section class="path" aria-labelledby="path">
+    <header><h2 id="path">What happens when someone uses <span class="nowrap">/hello</span></h2></header>
+    <ol>
+      <li><h3>Discord calls the bot</h3><p>discordb keeps one connection open. When it drops, the bot comes back by itself and goes on from where it was.</p></li>
+      <li><h3>A free worker takes the call</h3><p>There are sixteen, so a slow command doesn't hold the others. If yours needs more than two seconds, Discord shows that the bot is thinking.</p></li>
+      <li><h3>Your function gets a struct</h3><p>The person, the number, the file: each option arrives with its type, already read and already checked.</p></li>
+      <li><h3>The answer goes out</h3><p>At the pace Discord allows. When Discord asks for a pause, discordb waits and sends it after.</p></li>
+    </ol>
+  </section>
+
+  <section class="strata" aria-labelledby="strata">
+    <header><h2 id="strata">What it is made of</h2></header>
+    <dl>
+      <div><dt>Your bot</dt><dd>One small file for each command, button, form and event.</dd></div>
+      <div><dt>discordb</dt><dd>389 functions for the bot API, 76 events, the connection, the queue and the limits. It brings no other bot library with it.</dd></div>
+      <div><dt>Blood</dt><dd>The language. It compiles all of this into a single program, with no runtime to install next to it.</dd></div>
+      <div><dt>AWS-LC</dt><dd>The library that encrypts the traffic, with TLS 1.3. It is already inside the program.</dd></div>
+      <div><dt>Discord</dt><dd>Version 10 of the bot API, over the gateway and HTTP.</dd></div>
+    </dl>
+  </section>
+
+  <section class="words axis" aria-labelledby="words">
+    <header>
+      <h2 id="words">One command looks after the bot</h2>
+      <p>It is called <code>discordb</code>, and these are the words you will use most.</p>
+    </header>
+    <dl>
+      <div><dt>new</dt><dd>Makes the whole project: the first commands, the settings and a safe place for the token.</dd></div>
+      <div><dt>add</dt><dd>Adds a command, a button, a form, an event or a timer, in its own file.</dd></div>
+      <div><dt>dev</dt><dd>Puts each file you save online in a few seconds. When the new code is broken, the version from before goes on answering.</dd></div>
+      <div><dt>doctor</dt><dd>Checks the files, the token and the portal, and says how to fix each thing it finds.</dd></div>
+      <div><dt>explain</dt><dd>Knows 298 error codes, from Discord and from discordb, and what to do about each one.</dd></div>
+      <div><dt>deploy</dt><dd>Writes the service that keeps the bot on, for Linux, macOS or Windows.</dd></div>
+    </dl>
+    <p class="after"><a href="docs/toolkit.html">All of them, with every option</a></p>
+  </section>
+
+  <section class="files" id="download" aria-labelledby="files">
+    <header>
+      <h2 id="files">For the computer you have</h2>
+      <p>Version @version@ of the <code>discordb</code> command. <a href="docs/start.html#1-install-discordb">One line installs it</a>, or take the file. <span data-yours></span></p>
+    </header>
+@downloads@
+    <p class="after">To build a bot it also needs <a href="https://github.com/anomalyco/blood">the compiler of Blood</a>, which doesn't exist for every one of these. <a href="docs/computers.html">What works on each computer</a></p>
+  </section>
+
+  <section class="limits" aria-labelledby="limits">
+    <h2 id="limits">It is experimental, and so is Blood</h2>
+    <p>Make a bot for your server, for your friends or for your team. Don't build a very large bot on it, or a company that depends on many: the language is new and still changes between versions.</p>
+    <p>discordb follows those versions, is updated every week and tries to keep your code working while Blood moves. Voice, streams and Rich Presence aren't there yet. They come next.</p>
+    <p><a href="docs/stability.html">What to expect, in full</a></p>
+  </section>
+
+  <section class="close">
+    <canvas data-level="1.05" data-roof="40" aria-hidden="true"></canvas>
+    <div class="close-words">
+      <h2>Your server has room for one more</h2>
+      <p>Make one this afternoon. If something breaks, tell us: that is how the project grows.</p>
+      <div class="doors">
+        <a class="door" href="docs/start.html">Make your first bot</a>
+        <a class="side-door" href="https://github.com/AnThophicous/discordb/blob/main/CONTRIBUTING.md">Help the project</a>
+      </div>
+    </div>
+  </section>
+</main>
+@footer@
+</body>
+</html>
