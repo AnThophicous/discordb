@@ -61,10 +61,16 @@ priv fn check_plan(plan: Plan) fails { Error } {
     for k in plan.forms { if forms.contains(k) { fail .Commands("two forms are called `$k`") }; forms.push(k.clone()) }
 }
 
+priv fn needed_permissions(list: Vec<CommandSpec>) -> u64 {
+    let bits: u64 = 0
+    for c in list { bits |= c.bot_permissions.bits | needed_permissions(c.subcommands) }
+    bits
+}
+
 priv fn plan_json(plan: Plan) -> str {
     let commands = std.text.join([command_json(c) for c in plan.commands], ",")
     let wanted = choose_intents(plan.events, [], ~0)
-    "{\"version\":\"$VERSION\",\"commands\":[$commands],\"actions\":${std.json.encode(plan.actions)},\"forms\":${std.json.encode(plan.forms)},\"events\":${std.json.encode(plan.events)},\"intents\":${wanted.bits},\"timers\":${plan.timers.len()}}"
+    "{\"version\":\"$VERSION\",\"commands\":[$commands],\"actions\":${std.json.encode(plan.actions)},\"forms\":${std.json.encode(plan.forms)},\"events\":${std.json.encode(plan.events)},\"intents\":${wanted.bits},\"permissions\":\"${needed_permissions(plan.commands)}\",\"timers\":${plan.timers.len()}}"
 }
 
 priv fn run_until_told(

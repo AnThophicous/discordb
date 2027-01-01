@@ -1,0 +1,207 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Verdict { Good, Careful, Bad }
+
+@derive(Eq, Show, std.Json)
+pub struct Check {
+    pub name: str,
+    pub verdict: Verdict,
+    pub found: str,
+    @std.Json(omit_empty)
+    pub fix: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct PlannedCommand { pub name: str, pub description: str = "", pub r#type: CommandType = .Slash }
+
+@derive(Eq, std.Json)
+pub struct BotPlan {
+    pub version: str = "",
+    pub commands: Vec<PlannedCommand> = [],
+    pub actions: Vec<str> = [],
+    pub forms: Vec<str> = [],
+    pub events: Vec<str> = [],
+    pub intents: u64 = 0,
+    pub permissions: Permissions = Permissions {},
+    pub timers: u64 = 0,
+}
+
+pub fn BotPlan.read(json: str) -> BotPlan fails { Error } {
+    std.json.decode<BotPlan>(json) catch { bad => fail Error.Unexpected("the description of the bot can't be read: $bad") }
+}
+
+@derive(Eq)
+pub struct PrivilegedSwitch { pub intent: Intent, pub name: str, pub on: bool, pub needed: bool }
+
+pub fn privileged_switches(flags: u64, intents: u64) -> Vec<PrivilegedSwitch> {
+    [PrivilegedSwitch {
+        intent: s.intent, name: s.name.clone(), on: flags & s.flags != 0, needed: intents & (1 << s.intent.bit()) != 0,
+    } for s in switches()]
+}
+
+pub fn turn_on_switches(names: Vec<Intent>) -> Application needs { Bot } fails { Error } {
+    let flags = application()?.flags
+    for s in switches() { if names.contains(s.intent) && flags & s.flags == 0 { flags |= (s.flags / 3) << 1 } }
+    edit_application(ApplicationEdit { flags: .Set(flags & LIMITED_SWITCHES) })?
+}
+
+priv const LIMITED_SWITCHES: u64 = 1 << 13 | 1 << 15 | 1 << 19
+
+pub fn invite_url(id: ApplicationId, permissions: Permissions) -> str {
+    "https://discord.com/oauth2/authorize?client_id=$id&scope=bot+applications.commands&permissions=${permissions.bits}"
+}
+
+pub fn Settings.parse(text: str) -> Settings fails { Error } {
+    let r = read_settings(text)
+    if !r.wrong.is_empty() { fail .Settings(std.text.join(r.wrong, "\n")) }
+    r.settings
+}
+
+pub fn check_token(raw: str) -> str fails { Error } { clean_token(raw)? }
+
+pub fn use_token(token: str) needs { Bot } fails { Error } { Bot.open(Opening { token: clean_token(token)? }) }
+
+pub fn saved_token(settings: Settings) -> str needs { std.sys.Env, std.sys.Fs } fails { Error } { find_token(settings.token_env)? }
+
+pub bundle Inspection = { Bot, std.sys.Env, std.sys.Fs }
+
+pub fn diagnose(plan: Option<BotPlan> = .None) -> Vec<Check> needs { Inspection } {
+    let out: Vec<Check> = []
+    let settings = inspect_settings(mut out)
+    if !inspect_token(mut out, settings) { return out }
+    let app = match try application() {
+        .Ok(found) => found.clone(),
+        .Err(e) => {
+            add_check(mut out, "Discord", .Bad, "$e", connection_fix(e))
+            return out
+        },
+    }
+    add_check(mut out, "Discord", .Good, "the token belongs to ${app.name}", "")
+    inspect_application(mut out, app, plan)
+    inspect_starts(mut out)
+    if plan is .Some(p) { inspect_commands(mut out, app, settings, p) }
+    out
+}
+
+priv fn add_check(mut out: Vec<Check>, name: str, verdict: Verdict, found: str, fix: str) {
+    out.push(Check { name: name.clone(), verdict, found: found.clone(), fix: fix.clone() })
+}
+
+priv fn connection_fix(e: Error) -> str {
+    match e {
+        .BadToken => "Copy a new token at https://discord.com/developers/applications, under Bot, and run `discordb token`.",
+        .Refused { status: 401, .. } => "Copy a new token at https://discord.com/developers/applications, under Bot, and run `discordb token`.",
+        .Network(_) => "See if this computer reaches https://discord.com and if its clock is right.",
+        _ => "Try again in a minute. https://discordstatus.com says whether Discord is having trouble.",
+    }
+}
+
+priv fn inspect_settings(mut out: Vec<Check>) -> Settings needs { std.sys.Fs } {
+    let text = match try read_file(SETTINGS_FILE) {
+        .Ok(.Some(t)) => t.clone(),
+        .Ok(.None) => {
+            add_check(mut out, "Settings", .Careful, "there is no $SETTINGS_FILE here, so every setting has its first value", "Run this where the bot lives, or make a bot with `discordb new`.")
+            return Settings {}
+        },
+        .Err(e) => { add_check(mut out, "Settings", .Bad, "$e", "Look at the permissions of $SETTINGS_FILE."); return Settings {} },
+    }
+    let r = read_settings(text)
+    for w in r.wrong { add_check(mut out, "Settings", .Bad, w, "Fix that line: the bot doesn't start without it.") }
+    for o in r.odd { add_check(mut out, "Settings", .Careful, o, "Correct the name or take the line out.") }
+    if r.wrong.is_empty() && r.odd.is_empty() { add_check(mut out, "Settings", .Good, "$SETTINGS_FILE is fine", "") }
+    r.settings
+}
+
+priv fn inspect_token(mut out: Vec<Check>, settings: Settings) -> bool needs { Inspection } {
+    let name = settings.token_env
+    let token = match try find_token(name) {
+        .Ok(t) => t.clone(),
+        .Err(.NoToken) => {
+            add_check(mut out, "Token", .Bad, "there is no $name in the environment or in $ENV_FILE", "Run `discordb token` and paste it: it doesn't show on the screen.")
+            return false
+        },
+        .Err(.BadToken) => {
+            add_check(mut out, "Token", .Bad, "what is saved in $name doesn't look like the token of a bot", "Run `discordb token`. The token is under Bot, not the client secret or the public key.")
+            return false
+        },
+        .Err(e) => { add_check(mut out, "Token", .Bad, "$e", "Look at the file $ENV_FILE."); return false },
+    }
+    add_check(mut out, "Token", .Good, "$name has the shape of a token", "")
+    inspect_env_file(mut out)
+    Bot.open(Opening { settings: settings.clone(), token })
+    true
+}
+
+priv fn inspect_env_file(mut out: Vec<Check>) needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(ENV_FILE) catch { std.sys.IoError { .. } => return }
+    if stat.mode.to_u64() & 63 != 0 {
+        add_check(mut out, "Secrets", .Careful, "other people on this computer can read $ENV_FILE", "Run `chmod 600 $ENV_FILE`.")
+    }
+    let ignored = match try read_file(".gitignore") { .Ok(.Some(t)) => ignores_env(t), _ => false }
+    if ignored { add_check(mut out, "Secrets", .Good, "git leaves $ENV_FILE out", "") } else {
+        add_check(mut out, "Secrets", .Bad, "git could publish $ENV_FILE with the token in it", "Put a line with `$ENV_FILE` in .gitignore.")
+    }
+}
+
+priv fn ignores_env(text: str) -> bool {
+    for line in text.lines() {
+        let l = line.trim()
+        if l == ".env" || l == "/.env" || l == ".env*" || l == "*.env" { return true }
+    }
+    false
+}
+
+priv fn inspect_application(mut out: Vec<Check>, app: Application, plan: Option<BotPlan>) needs { Bot } {
+    if app.interactions_endpoint_url is .Some(url) && !url.is_empty() {
+        add_check(mut out, "Commands", .Bad, "Discord sends every command to $url, so this bot never sees them", "Clear the Interactions Endpoint URL at https://discord.com/developers/applications, under General Information.")
+    }
+    if app.bot_require_code_grant {
+        add_check(mut out, "Invite", .Bad, "Requires OAuth2 Code Grant is on, so people can't add the bot", "Turn it off at https://discord.com/developers/applications, under Bot.")
+    }
+    let set = if plan is .Some(p) { p.permissions } else { Permissions {} }
+    match app.approximate_guild_count {
+        .Some(0) => add_check(mut out, "Servers", .Careful, "the bot isn't in any server", "Add it with ${invite_url(app.id, set)}"),
+        .Some(n) => add_check(mut out, "Servers", .Good, "the bot is in $n ${if n == 1 { "server" } else { "servers" }}", ""),
+        .None => (),
+    }
+    let .Some(p) = plan else { return }
+    for s in privileged_switches(app.flags, p.intents) {
+        if s.needed && !s.on { add_check(mut out, "Intents", .Bad, "${s.name} is off, and the bot listens to something that needs it", "Run `discordb intents --enable`.") }
+        if s.needed && s.on { add_check(mut out, "Intents", .Good, "${s.name} is on", "") }
+    }
+}
+
+priv fn inspect_starts(mut out: Vec<Check>) needs { Bot } {
+    let gateway = try ask<GatewayData>(Request.get("/gateway/bot"))
+    if gateway is .Ok(g) {
+        let limit = g.session_start_limit
+        if limit.remaining < 50 {
+            add_check(mut out, "Sessions", .Careful, "${limit.remaining} of ${limit.total} starts are left for today", "Something starts the bot over and over: look at the log before you start it again.")
+        }
+    }
+}
+
+priv fn inspect_commands(mut out: Vec<Check>, app: Application, settings: Settings, plan: BotPlan) needs { Bot } {
+    let before = out.len()
+    for c in plan.commands {
+        if c.r#type == .Slash && c.description == readable_name(c.name) {
+            add_check(mut out, "Commands", .Careful, "/${c.name} has no description, so people only see its name", "Write `@discordb.Command(description: \"...\")` over it.")
+        }
+    }
+    let known = match try app.id.commands(settings.commands.guild) {
+        .Ok(list) => [c.name.clone() for c in list if c.r#type != .EntryPoint],
+        .Err(e) => { add_check(mut out, "Commands", .Careful, "$e", "Try again in a minute."); return },
+    }
+    let here = [c.name.clone() for c in plan.commands]
+    let fresh = [n.clone() for n in here if !known.contains(n)]
+    let gone = [n.clone() for n in known if !here.contains(n)]
+    if !fresh.is_empty() { add_check(mut out, "Commands", .Careful, "Discord doesn't have ${std.text.join(fresh, ", ")} yet", "Start the bot: it registers them.") }
+    if !gone.is_empty() { add_check(mut out, "Commands", .Careful, "Discord still has ${std.text.join(gone, ", ")}, which the code doesn't", "Start the bot: it takes them away.") }
+    if out.len() == before { add_check(mut out, "Commands", .Good, "Discord has the same ${here.len()} commands as the code", "") }
+}
+
+priv fn readable_name(name: str) -> str {
+    let plain = std.text.replace(std.text.replace(name, "_", " "), "-", " ")
+    if plain.is_empty() { plain } else { "${std.text.ascii_upper_str(plain[0..1].clone())}${plain[1..]}" }
+}

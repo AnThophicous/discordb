@@ -1,0 +1,63 @@
+namespace discordb
+
+priv const TOKEN_TEST: str = "pretend-id-of-a-bot-0001.pretend.this-is-not-the-token-of-any-bot-01"
+
+priv fn found(list: Vec<Check>, name: str) -> Vec<Verdict> { [c.verdict for c in list if c.name == name] }
+
+priv fn save(path: str, text: str) needs { std.sys.Fs } { std.sys.write_text(path, text) catch { _ => () } }
+
+test "a folder without anything is told where to begin" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
+        let list = diagnose()
+        assert found(list, "Settings") == [.Careful] && found(list, "Token") == [.Bad]
+        assert sent().is_empty()
+    }
+}
+
+test "a healthy bot only gets good news" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
+        save("discord.toml", "[bot]\nname = \"Ana\"\n")
+        save(".env", "DISCORD_TOKEN=$TOKEN_TEST\n")
+        save(".gitignore", ".discordb/\n.env\n")
+        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":557056,"approximate_guild_count":3}"#)
+        answers(.Get, "/gateway/bot", r#"{"url":"wss://x","shards":1,"session_start_limit":{"total":1000,"remaining":999,"reset_after":1}}"#)
+        answers(.Get, "/applications/2/commands", r#"[{"id":"18","name":"ping"}]"#)
+        let plan = BotPlan { commands: [PlannedCommand { name: "ping", description: "Answers pong" }], intents: 1 << 15 }
+        let list = diagnose(.Some(plan))
+        for c in list { assert c.verdict == .Good || c.name == "Secrets" }
+        assert found(list, "Intents") == [.Good] && found(list, "Commands") == [.Good] && found(list, "Servers") == [.Good]
+        for c in list { assert !c.found.contains(TOKEN_TEST) && !c.fix.contains(TOKEN_TEST) }
+    }
+}
+
+test "every trap of the portal is named with its way out" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
+        save("discord.toml", "[bto]\nname = \"Ana\"\n")
+        save(".env", "DISCORD_TOKEN=$TOKEN_TEST\n")
+        answers(.Get, "/applications/@me", r#"{"id":"2","name":"Ana","flags":0,"approximate_guild_count":0,"bot_require_code_grant":true,"interactions_endpoint_url":"https://example.com/x"}"#)
+        answers(.Get, "/gateway/bot", r#"{"url":"wss://x","shards":1,"session_start_limit":{"total":1000,"remaining":3,"reset_after":1}}"#)
+        answers(.Get, "/applications/2/commands", r#"[{"id":"18","name":"old"}]"#)
+        let plan = BotPlan { commands: [PlannedCommand { name: "give_role", description: "Give role" }], intents: 1 << 1 | 1 << 15 }
+        let list = diagnose(.Some(plan))
+        assert found(list, "Settings") == [.Careful] && found(list, "Invite") == [.Bad] && found(list, "Servers") == [.Careful]
+        assert found(list, "Intents") == [.Bad, .Bad] && found(list, "Sessions") == [.Careful]
+        assert found(list, "Commands") == [.Bad, .Careful, .Careful, .Careful]
+        assert found(list, "Secrets").contains(.Bad)
+        for c in list { if c.verdict != .Good { assert !c.fix.is_empty() } }
+    }
+}
+
+test "switches are turned on without touching the others" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/applications/@me", r#"{"id":"2","flags":8396800}"#)
+        answers(.Patch, "/applications/@me", r#"{"id":"2","flags":8921088}"#)
+        let _ = turn_on_switches([.MessageContent])?
+        assert sent_body(1) == r#"{"flags":532480}"#
+    }
+}
+
+test "the address that adds the bot asks for what the commands need" {
+    let url = invite_url(ApplicationId.new(2), Permissions.of([.BanMembers]))
+    assert url == "https://discord.com/oauth2/authorize?client_id=2&scope=bot+applications.commands&permissions=4"
+}
