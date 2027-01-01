@@ -1,0 +1,389 @@
+ChannelId.fetch	Reads the channel again from Discord.
+ChannelId.edit	Changes what you name and leaves the rest as it is. `.Clear` empties a field.
+ChannelId.delete	Deletes the channel, or the thread. It doesn't come back.
+overwrite	Writes one line of channel permissions, for `NewChannel` and `ChannelEdit`.
+ChannelId.permit	Allows and denies things in this channel to one role or person.
+ChannelId.reset_permissions	Takes away what the channel allowed or denied to that role or person.
+ChannelId.permissions_of	Says what a role or a person can do in this channel, with everything counted.
+ChannelId.create_invite	Makes an invite to this channel. Without options it lasts a day.
+ChannelId.invites	Lists the invites of this channel.
+ChannelId.follow	Sends what is published here to another channel, as following does in the app.
+ChannelId.set_voice_status	Writes the status line of a voice channel. An empty text takes it away.
+ChannelId.play_sound	Plays a sound of the soundboard. The bot has to be in the voice channel.
+ChannelId.open_stage	Opens a stage channel with a topic.
+ChannelId.stage	Reads the open stage of this channel.
+ChannelId.set_stage_topic	Changes the topic of an open stage.
+ChannelId.close_stage	Closes the stage.
+GuildId.emojis	Lists the emojis of the server.
+GuildId.emoji	Reads one emoji.
+GuildId.create_emoji	Adds an emoji, from an image of up to 256 KB.
+GuildId.edit_emoji	Renames an emoji or changes which roles may use it.
+GuildId.delete_emoji	Deletes an emoji.
+GuildId.stickers	Lists the stickers of the server.
+GuildId.sticker	Reads one sticker of the server.
+StickerId.fetch	Reads any sticker by its id.
+sticker_packs	Lists the sticker packs that everyone can use.
+PackId.fetch	Reads one sticker pack.
+GuildId.create_sticker	Adds a sticker, from a PNG, APNG, GIF or Lottie file of up to 512 KB.
+GuildId.edit_sticker	Changes the name, the description or the tags of a sticker.
+GuildId.delete_sticker	Deletes a sticker.
+default_sounds	Lists the soundboard sounds that every server has.
+GuildId.sounds	Lists the soundboard of the server.
+GuildId.sound	Reads one sound.
+GuildId.create_sound	Adds a sound, from an MP3 or OGG of up to 512 KB and 5.2 seconds.
+GuildId.edit_sound	Changes the name, the volume or the emoji of a sound.
+GuildId.delete_sound	Deletes a sound.
+GuildId.fetch	Reads the server.
+GuildId.preview	Reads the public card of a server, which works for discoverable ones too.
+GuildId.edit	Changes what you name in the settings of the server.
+GuildId.leave	Takes the bot out of the server.
+GuildId.channels	Lists the channels, without the threads.
+GuildId.create_channel	Creates a channel or a category.
+GuildId.move_channels	Changes the order of channels, or the category they are in.
+GuildId.invites	Lists every invite of the server.
+GuildId.webhooks	Lists every webhook of the server.
+GuildId.integrations	Lists the apps and accounts connected to the server.
+GuildId.delete_integration	Disconnects one of them.
+GuildId.voice_regions	Lists the voice regions this server can use.
+GuildId.vanity	Reads the custom invite address of the server and how often it was used.
+GuildId.widget	Reads the settings of the widget.
+GuildId.edit_widget	Turns the widget on or off, and picks its channel.
+GuildId.welcome_screen	Reads the welcome screen. `.None` when the server has none.
+GuildId.edit_welcome_screen	Changes the welcome screen.
+GuildId.onboarding	Reads the questions that new members answer.
+GuildId.edit_onboarding	Changes those questions.
+GuildId.edit_incidents	Pauses invites or direct messages for up to a day, against a raid.
+GuildId.prune_count	Says how many inactive members `prune` would take out.
+GuildId.prune	Takes out members who were away for some days and have no role.
+GuildId.audit_log	Reads who did what in the server.
+invite_guests	Lists who an invite was made for.
+add_invite_guests	Adds people to that list.
+remove_invite_guests	Takes people off that list.
+set_invite_guests	Replaces that list.
+invite_guests_job	Says how the last change of a long list is going.
+GuildId.member	Reads one member.
+GuildId.members	Lists members, up to 1,000 at a time. Needs the Server Members Intent.
+GuildId.search_members	Finds members whose name or nickname begins with a text.
+GuildId.permissions_of	Says what a role or a member can do in the server, before the channels have their say.
+GuildId.edit_member	Changes several things of a member in one request.
+GuildId.edit_me	Changes the nickname, avatar, banner or bio of the bot in this server.
+GuildId.rename_member	Changes a nickname. An empty one goes back to the name of the person.
+GuildId.timeout	Keeps a member from talking for a while, up to 28 days.
+GuildId.end_timeout	Lets the member talk again.
+GuildId.move_to_voice	Moves a member to another voice channel.
+GuildId.disconnect	Takes a member out of the voice channel.
+GuildId.add_role	Gives a role. The role of the bot has to be above it.
+GuildId.remove_role	Takes a role away.
+GuildId.kick	Takes a member out. They can come back with an invite.
+GuildId.ban	Bans a person, even one who isn't in the server.
+GuildId.ban_many	Bans up to 200 people in one request, and says who couldn't be banned.
+GuildId.unban	Lifts a ban.
+GuildId.bans	Lists the bans, up to 1,000 at a time.
+GuildId.ban_of	Reads the ban of a person. `.None` when there is none.
+GuildId.voice_state	Says where in voice a member is. `.None` when nowhere.
+GuildId.my_voice_state	The same for the bot.
+GuildId.edit_my_voice_state	On a stage, lets the bot speak or ask to speak.
+GuildId.edit_voice_state	On a stage, moves someone between the speakers and the audience.
+ChannelId.message	Reads one message.
+ChannelId.messages	Reads up to 100 messages, the newest first.
+ChannelId.edit_message	Changes a message of the bot, by its id.
+ChannelId.delete_message	Deletes a message, by its id.
+ChannelId.delete_messages	Deletes many messages. The ones older than 14 days go one by one, because Discord only takes recent ones together.
+ChannelId.publish	Publishes a message of an announcement channel to the servers that follow it.
+ChannelId.forward	Forwards a message to another channel.
+ChannelId.typing	Shows that the bot is typing, for ten seconds or until it sends something.
+ChannelId.react	Adds a reaction: `"👍"`, or `"name:id"` for a custom emoji.
+ChannelId.unreact	Takes back a reaction of the bot.
+ChannelId.remove_reaction	Takes away the reaction of someone else.
+ChannelId.clear_reactions	Takes away every reaction, or only those with one emoji.
+ChannelId.reactions	Lists who reacted with an emoji, up to 100 at a time.
+ChannelId.pins	Lists the pinned messages, up to 50 at a time.
+ChannelId.pin	Pins a message.
+ChannelId.unpin	Unpins it.
+ChannelId.voters	Lists who chose an answer of a poll.
+ChannelId.end_poll	Closes a poll of the bot before its time.
+Message.fetch	Reads the message again from Discord.
+Message.publish	Publishes the message to the servers that follow the channel.
+Message.forward	Forwards the message to another channel.
+Message.react	Adds a reaction.
+Message.unreact	Takes back a reaction of the bot.
+Message.remove_reaction	Takes away the reaction of someone else.
+Message.clear_reactions	Takes away every reaction, or only those with one emoji.
+Message.reactions	Lists who reacted with an emoji.
+Message.pin	Pins the message.
+Message.unpin	Unpins it.
+Message.voters	Lists who chose an answer of the poll.
+Message.end_poll	Closes the poll before its time.
+Found.all	The messages a search found, without the ones around them.
+GuildId.search	Searches the messages of the server by words, author, channel and more.
+UserId.fetch	Reads a person.
+UserId.open_direct	Opens the direct message channel with a person.
+UserId.send	Sends a direct message. It fails with D203 when the person doesn't accept them.
+User.send	The same, from a `User`.
+me	The bot itself, as a user.
+edit_me	Changes the name, the avatar or the banner of the bot everywhere.
+my_guilds	Lists the servers the bot is in, up to 200 at a time.
+voice_regions	Lists every voice region.
+invite	Reads an invite by its code.
+delete_invite	Deletes an invite by its code.
+Invite.delete	Deletes the invite.
+RegisteredCommand.mention	Text that becomes a link to the command in a message.
+ApplicationId.commands	Lists the commands Discord has, for every server or for one.
+ApplicationId.command	Reads one command.
+ApplicationId.delete_command	Deletes one. With `sync` on, the bot registers it again when it starts.
+ApplicationId.commands_permissions	Lists who can use each command in a server, as its administrators set it.
+ApplicationId.command_permissions	The same for one command. `.None` when nobody changed it.
+ApplicationId.link_fields	Lists the fields of linked roles.
+ApplicationId.set_link_fields	Replaces them, up to five.
+ApplicationId.activity	Reads a running Activity. `.None` when it ended.
+GuildId.roles	Lists the roles.
+GuildId.role	Reads one role.
+GuildId.role_member_counts	Says how many members each role has, by the id of the role.
+GuildId.create_role	Creates a role, above `@everyone`.
+GuildId.edit_role	Changes what you name in a role.
+GuildId.delete_role	Deletes a role.
+GuildId.move_roles	Changes the order of roles.
+GuildId.rules	Lists the AutoMod rules.
+GuildId.rule	Reads one rule.
+GuildId.create_rule	Creates a rule.
+GuildId.edit_rule	Changes what you name in a rule.
+GuildId.delete_rule	Deletes a rule.
+GuildId.scheduled_events	Lists the events on the calendar of the server.
+GuildId.scheduled_event	Reads one of them.
+GuildId.schedule	Puts an event on the calendar: in a voice channel, on a stage or somewhere else.
+GuildId.edit_scheduled_event	Changes an event, and starts, ends or cancels it with `status`.
+GuildId.delete_scheduled_event	Takes an event off the calendar.
+GuildId.attendees	Lists who is interested in an event.
+ChannelId.send	Sends a text, an embed, a draft, a panel or a poll.
+Message.reply	Answers a message.
+Message.edit	Changes a message of the bot.
+Message.delete	Deletes the message.
+application	The application of the bot, as the portal has it.
+edit_application	Changes the description, the icon, the tags and other fields of the portal.
+ApplicationId.emojis	Lists the emojis that belong to the bot and work in every server.
+ApplicationId.create_emoji	Adds one, up to 2,000.
+ApplicationId.emoji	Reads one.
+ApplicationId.rename_emoji	Renames one.
+ApplicationId.delete_emoji	Deletes one.
+ApplicationId.skus	Lists what the bot sells.
+ApplicationId.entitlements	Lists who bought what.
+ApplicationId.entitlement	Reads one purchase.
+Entitlement.consume	Marks a one-time purchase as used.
+ApplicationId.grant_test	Gives a person a purchase that costs nothing, for testing.
+ApplicationId.grant_test_guild	The same for a server.
+ApplicationId.remove_test	Takes a test purchase back.
+SkuId.subscriptions	Lists the subscriptions of a person to something the bot sells.
+SkuId.subscription	Reads one subscription.
+Template.url	The address that makes a server from the template.
+template	Reads a template by its code.
+GuildId.templates	Lists the templates of the server.
+GuildId.create_template	Makes a template of the server as it is now.
+GuildId.sync_template	Brings the template up to date with the server.
+GuildId.edit_template	Changes its name or description.
+GuildId.delete_template	Deletes it.
+ChannelId.start_thread	Starts a thread that hangs on no message.
+ChannelId.start_thread_from	Starts a thread on a message, by its id.
+Message.start_thread	Starts a thread on the message.
+ChannelId.create_post	Creates a post in a forum or media channel.
+ChannelId.join_thread	Puts the bot in the thread.
+ChannelId.leave_thread	Takes the bot out of the thread.
+ChannelId.add_to_thread	Puts someone in the thread.
+ChannelId.remove_from_thread	Takes someone out of the thread.
+ChannelId.thread_member	Reads one person of the thread.
+ChannelId.thread_members	Lists the people of the thread. Needs the Server Members Intent.
+ChannelId.archived_threads	Lists the public threads that were archived.
+ChannelId.private_archived_threads	Lists the private ones. Needs Manage Threads.
+ChannelId.joined_archived_threads	Lists the private ones the bot was in.
+GuildId.active_threads	Lists every open thread of the server.
+ChannelId.create_webhook	Creates a webhook in the channel.
+ChannelId.webhooks	Lists the webhooks of the channel.
+WebhookId.fetch	Reads a webhook.
+WebhookId.edit	Changes the name, the avatar or the channel of a webhook.
+WebhookId.delete	Deletes a webhook.
+webhook_from	Makes a webhook from its address. It works without the token of the bot.
+Webhook.send	Sends a message through the webhook, with another name and avatar if you want.
+Webhook.message	Reads a message that the webhook sent.
+Webhook.edit_message	Changes it.
+Webhook.delete_message	Deletes it.
+Webhook.fetch	Reads the webhook with its own token.
+Webhook.edit	Changes the webhook with its own token.
+Webhook.delete	Deletes the webhook with its own token.
+health	How the bot is doing now: connection, latency, events, requests, warnings and problems.
+log	Writes a line in the log.
+warn	Writes a warning in the log.
+debug	Writes a line that only shows with `level = "debug"`.
+stop	Stops the bot after it finishes what it is doing.
+appear	Changes the status and the activity while the bot runs.
+button	Makes a button out of an action. The values of the struct travel inside it.
+menu	Makes a menu out of an action and a list of choices.
+user_menu	A menu to pick people.
+role_menu	A menu to pick roles.
+people_menu	A menu to pick people and roles.
+channel_menu	A menu to pick channels, all of them or only some types.
+Given.picked	What the person picked in the options, as Discord described it.
+choices_menu	Makes a menu out of an enum that derives `Choices`.
+Context.picked_choices	What was picked in a `choices_menu`, as values of your enum.
+in_parts	Splits a long text into parts that fit in messages, between lines or words.
+text	A draft that begins with a text.
+draft	Turns anything that can be sent into a draft, so that you can add to it.
+Draft.embed	Adds an embed, up to 10.
+Draft.buttons	Adds a row of up to 5 buttons, and another with `more`.
+Draft.menu	Adds a menu.
+Draft.file	Adds a file, up to 10.
+Draft.sticker	Adds a sticker, up to 3.
+Draft.answer_to	Makes the message an answer to another one.
+Draft.ping	Says who the message may notify. Without it, people are and roles and `@everyone` aren't.
+Draft.silent	Sends without a notification.
+Draft.private	In an answer to a command, shows the message only to who used it.
+Draft.without_previews	Hides the previews of the links.
+picture	A picture for a panel, by its address or `attachment://name.png`.
+Picture.hidden	Covers the picture until someone clicks it.
+panel	A message made of blocks, in the order you add them.
+Panel.text	Adds a text, with markdown.
+Panel.text_with_button	Adds a text with a button beside it.
+Panel.text_with_picture	Adds a text with a small picture beside it.
+Panel.line	Adds a line between blocks.
+Panel.space	Adds space between blocks.
+Panel.pictures	Adds a gallery of up to 10 pictures.
+Panel.file	Adds a file that people can download.
+Panel.attach	Sends a file with the panel without showing it, for `attachment://` pictures.
+Panel.buttons	Adds a row of up to 5 buttons, and another with `more`.
+Panel.menu	Adds a menu.
+Panel.fold	Adds a part that opens and closes.
+Panel.color	Puts the panel in a box with this color on its side.
+Panel.boxed	Puts the panel in a box without a color.
+Panel.hidden	Covers the panel until someone clicks it.
+Draft.panel	Adds a panel to a draft. Such a message can't have a content, embeds or a poll.
+link	A button that opens an address.
+Button.label	Changes the text of the button.
+Button.emoji	Changes its emoji.
+Button.style	Changes its color.
+Button.disabled	Makes it impossible to press.
+Menu.hint	The text the menu shows while nothing is picked.
+Menu.pick	How few and how many choices a person picks.
+Menu.disabled	Makes it impossible to open.
+choice	One line of a menu or of the suggestions of an option.
+Choice.describe	A second line, in small letters.
+Choice.emoji	An emoji before the line.
+Choice.picked	Leaves the line picked from the beginning.
+poll	A poll with a question and its answers. It lasts a day.
+PollDraft.answer	Adds an answer, with an emoji if you want. Up to 10.
+PollDraft.hours	How many hours it lasts.
+PollDraft.days	How many days it lasts, up to 32.
+PollDraft.several	Lets people choose more than one answer.
+Draft.poll	Adds a poll to a draft.
+BotPlan.read	Reads what a bot says about itself when it runs with `DISCORDB_TASK=describe`.
+privileged_switches	The three privileged intents: which are on and which the bot needs.
+turn_on_switches	Turns privileged intents on in the portal, in bots of under 10,000 users.
+invite_url	The address that adds the bot to a server with these permissions.
+Settings.parse	Reads the text of a discord.toml.
+check_token	Says whether a text has the shape of a token, and cleans what is around it.
+use_token	Signs the requests with this token. Only for programs that aren't a running bot.
+saved_token	Finds the token in the environment or in `.env`.
+diagnose	Runs the checks of `discordb doctor` and returns what it found.
+sorry	An error whose text is shown to the person who used the command, and that the log leaves out.
+because	Puts what the bot was doing before an error, for the log.
+Error.code	The code of the error, such as `D204`.
+Error.discord_code	The number Discord gave, such as 10008, or 0.
+Error.is_temporary	Says whether trying again later can work.
+GuildGone.is_outage	Tells an outage of Discord from a bot that was taken out.
+Intent.bit	The position of the intent in the number Discord uses.
+Health.is_online	Says whether every shard is connected.
+Health.latency_ms	The time a heartbeat takes to come back, in the slowest shard.
+Snowflake.new	An id from a number.
+Snowflake.from_str	An id from a text. Every other kind of id has it too.
+Snowflake.number	The number of the id.
+Snowflake.created_at	When the thing with this id was made.
+UserId.mention	Text that becomes the name of the person in a message.
+ChannelId.mention	Text that becomes a link to the channel.
+RoleId.mention	Text that becomes the name of the role.
+CommandId.mention	Text that becomes a link to a command. The name has to be the same.
+ChannelType.is_thread	Says whether the channel is a thread.
+Channel.mention	Text that becomes a link to the channel.
+Message.all_text	The content and every text inside the panels of the message.
+Invite.url	The address of the invite.
+CustomEmoji.emoji	The emoji, ready for a button or a reaction.
+CustomEmoji.url	The address of its image.
+Guild.icon_url	The address of the icon. `.None` when there is none.
+Guild.banner_url	The address of the banner.
+Guild.has_feature	Says whether the server has something like `"COMMUNITY"`.
+Guild.role	Finds a role among the ones that came with the server.
+Image.new	Reads the bytes of a PNG, JPEG, GIF, WebP or AVIF.
+Image.sound	Reads the bytes of an MP3 or OGG.
+Emoji.from_str	Reads `"👍"`, `"name:id"` or `"<:name:id>"`.
+embed	A card with a title.
+Embed.description	The text of the card, up to 4,096 characters.
+Embed.url	Makes the title a link.
+Embed.color	The color of the side, as `0x5865F2`.
+Embed.field	Adds a field that takes the whole width, up to 25.
+Embed.short_field	Adds a field that shares the line with the next ones.
+Embed.footer	The small text at the bottom.
+Embed.author	The small line at the top.
+Embed.image	A large picture.
+Embed.thumbnail	A small picture in the corner.
+Embed.timestamp	A time beside the footer, shown in the time zone of each person.
+Message.url	The address that opens the message.
+block_message	AutoMod action: block the message, with an explanation if you want.
+alert_in	AutoMod action: tell a channel.
+timeout_for	AutoMod action: keep the person from talking for a while.
+User.name	The name people see, or the username.
+User.mention	Text that becomes the name of the person in a message.
+User.avatar_url	The address of the avatar, or of the default one.
+Member.name	The nickname in the server, or the name of the person.
+Member.has_role	Says whether the member has the role.
+Role.mention	Text that becomes the name of the role.
+Role.icon_url	The address of the icon of the role. `.None` when there is none.
+Permission.label	The name of the permission as the app shows it.
+Permissions.of	A set of permissions.
+Permissions.can	Says whether the set has the permission. Administrator has all of them.
+Permissions.missing	The permissions of `wanted` that the set doesn't have.
+Permissions.list	The permissions in the set.
+Poll.votes	How many votes an answer has.
+ScheduledEvent.url	The address that opens the event.
+Time.now	The time now.
+Time.unix	A time from the seconds since 1970.
+Time.seconds	The seconds since 1970.
+Time.tag	Text that becomes a date in the time zone and language of each person.
+File.new	A file from its bytes.
+File.text	A text file.
+File.describe	What the file shows, for people who can't see it.
+File.spoiler	Covers the file until someone clicks it.
+Request.get	A request for something discordb has no function for yet.
+Request.post	The same, creating something.
+Request.patch	The same, changing something.
+Request.put	The same, replacing something.
+Request.delete	The same, deleting something.
+Request.because	The reason for the audit log.
+Request.with_file	Adds a file to the request.
+Request.with_file_as	Adds a file under a field of its own.
+Request.with	Adds a parameter to the address.
+Request.show	The method and the path, as they appear in errors.
+Response.read	Reads the answer into a struct of yours.
+Response.json	Reads the answer as loose JSON.
+Response.text	The answer as it came.
+run	Reads the settings and the token, connects, and answers until the bot is told to stop.
+Context.can	Says whether the person has a permission in this channel.
+Context.bot_can	Says whether the bot has it.
+Context.guild	The server. Outside of one, tells the person that the command needs it.
+Context.channel	The channel.
+Context.picked_users	The people picked in a menu.
+Context.picked_roles	The roles picked in a menu.
+Context.picked_channels	The channels picked in a menu.
+Context.reply	Answers, for everyone to see. Used again, sends another message.
+Context.whisper	Answers only to who used the command.
+Context.edit	Changes the answer that was already given.
+Context.update	After a button or a menu, changes the message it is in.
+Context.defer	Shows that the bot is thinking. It happens by itself after two seconds.
+Context.defer_private	The same, for an answer only the person will see.
+Context.open	Opens a form.
+Context.suggest	Answers to what a person is typing, up to 25 choices.
+Router.command	Answers a command with a function.
+Router.action	Answers a button or a menu.
+Router.form	Receives a form.
+Router.suggest	Suggests values while a person types an option.
+Router.event	Hears something that happens on Discord.
+Router.every	Runs a function again and again, every second at most.
+Router.start	Runs a function once, when the bot is connected.
+secret	Reads a value of yours from the environment or from `.env`.
+write_secret	Writes a file that only the user of the computer can read.
+with_secret	Puts a value in the text of a `.env`, in place of the older one.

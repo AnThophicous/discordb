@@ -1,0 +1,76 @@
+MessageCreated	Someone sent a message. It comes for the bot's own messages too.
+MessageEdited	A message changed.
+MessageDeleted	A message was deleted. Only its id comes.
+MessagesDeleted	Many messages were deleted at once.
+ReactionAdded	Someone reacted to a message.
+ReactionRemoved	Someone took a reaction back.
+ReactionsCleared	Every reaction of a message was taken away.
+ReactionEmojiCleared	Every reaction with one emoji was taken away.
+PollVoteAdded	Someone voted in a poll.
+PollVoteRemoved	Someone took a vote back.
+TypingStarted	Someone began to type.
+MemberJoined	Someone joined the server.
+MemberLeft	Someone left, was kicked or was banned.
+MemberUpdated	A member changed: nickname, roles, timeout.
+MembersChunk	Part of the list of members that the bot asked the gateway for.
+MemberBanned	Someone was banned.
+MemberUnbanned	A ban was lifted.
+PresenceChanged	Someone went online, offline or changed activity.
+BotUserUpdated	The bot itself changed: name or avatar.
+GuildAvailable	A server arrived: when the bot connects, when it is added, and after an outage.
+GuildUpdated	The settings of a server changed.
+GuildGone	The bot was taken out, or the server is in an outage. `is_outage` tells which.
+AuditLogged	Something entered the audit log.
+EmojisChanged	The emojis of a server changed. All of them come.
+StickersChanged	The stickers of a server changed. All of them come.
+IntegrationsChanged	The integrations of a server changed.
+IntegrationCreated	An integration was connected.
+IntegrationUpdated	An integration changed.
+IntegrationDeleted	An integration was disconnected.
+RoleCreated	A role was created.
+RoleUpdated	A role changed.
+RoleDeleted	A role was deleted.
+SoundCreated	A sound entered the soundboard.
+SoundUpdated	A sound changed.
+SoundDeleted	A sound was deleted.
+SoundsChanged	Several sounds changed at once.
+SoundsListed	The sounds that the bot asked the gateway for.
+ScheduledEventCreated	An event entered the calendar.
+ScheduledEventUpdated	An event changed, began or ended.
+ScheduledEventDeleted	An event was cancelled.
+ScheduledEventUserAdded	Someone is interested in an event.
+ScheduledEventUserRemoved	Someone isn't interested any more.
+ChannelCreated	A channel was created.
+ChannelUpdated	A channel changed.
+ChannelDeleted	A channel was deleted.
+PinsChanged	A message was pinned or unpinned.
+ThreadCreated	A thread began, or the bot was put in one.
+ThreadUpdated	A thread changed.
+ThreadDeleted	A thread was deleted.
+ThreadsSynced	The bot gained access to a channel, and its threads came.
+OwnThreadMemberUpdated	The place of the bot in a thread changed.
+ThreadMembersChanged	People entered or left a thread.
+WebhooksChanged	The webhooks of a channel changed.
+InviteCreated	An invite was made.
+InviteDeleted	An invite was deleted.
+StageOpened	A stage opened.
+StageUpdated	The topic of a stage changed.
+StageClosed	A stage closed.
+RuleCreated	An AutoMod rule was created.
+RuleUpdated	An AutoMod rule changed.
+RuleDeleted	An AutoMod rule was deleted.
+RuleTriggered	AutoMod acted on someone.
+VoiceStateChanged	Someone entered, left, moved or muted in voice.
+VoiceServerChanged	The address of the voice server of the bot changed.
+VoiceEffectSent	Someone sent an effect or a sound in a voice channel.
+VoiceStatusChanged	The status line of a voice channel changed.
+VoiceStartChanged	A voice channel gained its first person or lost the last one.
+ChannelsListed	The voice details that the bot asked the gateway for.
+CommandPermissionsChanged	Administrators changed who can use a command.
+EntitlementCreated	Someone bought something from the bot.
+EntitlementUpdated	A purchase changed, such as a subscription that was renewed or ended.
+EntitlementDeleted	A purchase was refunded or taken away.
+SubscriptionCreated	A subscription began.
+SubscriptionUpdated	A subscription changed.
+SubscriptionDeleted	A subscription was deleted.
+GatewayLimited	The bot asked the gateway for something too often.
