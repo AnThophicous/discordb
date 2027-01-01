@@ -39,3 +39,16 @@ test "a message that breaks a limit never leaves" {
         assert sent().is_empty()
     }
 }
+
+test "messages too old to go together go one by one" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_798_761_600))
+        Bot.open(Opening { token: "secret" })
+        let now = MessageId.new(1_588_343_359_934_832_730)
+        let also = MessageId.new(1_588_343_359_934_832_731)
+        answers(.Delete, "/channels/5/messages/9", "")
+        answers(.Post, "/channels/5/messages/bulk-delete", "")
+        ChannelId.new(5).delete_messages([MessageId.new(9), now, also])?
+        assert sent() == ["DELETE /channels/5/messages/9", "POST /channels/5/messages/bulk-delete"]
+    }
+}

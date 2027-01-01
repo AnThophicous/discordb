@@ -34,6 +34,14 @@ pub fn Context.can(ctx: Context, p: Permission) -> bool {
 
 pub fn Context.bot_can(ctx: Context, p: Permission) -> bool { ctx.bot_permissions.can(p) }
 
+pub fn Context.guild(ctx: Context) -> GuildId fails { Error } {
+    ctx.guild_id ?? fail sorry("This only works in a server.")
+}
+
+pub fn Context.channel(ctx: Context) -> ChannelId fails { Error } {
+    ctx.channel_id ?? fail sorry("This only works in a channel.")
+}
+
 pub fn Context.picked_users(ctx: Context) -> Vec<User> {
     let out: Vec<User> = []
     for id in ctx.picked { if ctx.resolved.users.get_cloned(id) is .Some(u) { out.push(u) } }

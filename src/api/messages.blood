@@ -30,12 +30,19 @@ pub fn ChannelId.delete_message(id: ChannelId, message: MessageId, reason: str =
 @derive(std.Json)
 priv struct ManyMessages { messages: Vec<MessageId> }
 
-pub fn ChannelId.delete_messages(id: ChannelId, messages: [MessageId], reason: str = "") needs { Bot } fails { Error } {
+priv const BULK_DELETE_AGE_NS: i64 = 1_209_000_000_000_000
+
+pub fn ChannelId.delete_messages(
+    id: ChannelId, messages: [MessageId], reason: str = "",
+) needs { Bot, std.sys.Clock } fails { Error } {
+    let oldest = std.sys.Clock.wall().ns - BULK_DELETE_AGE_NS
+    let recent: Vec<MessageId> = []
+    for m in messages { if m.created_at().ns > oldest { recent.push(m) } else { id.delete_message(m, reason)? } }
     let at: u64 = 0
-    while at < messages.len {
-        let end = std.num.min(at + 100, messages.len)
-        if end - at == 1 { id.delete_message(messages[at], reason)? } else {
-            let body = std.json.encode(ManyMessages { messages: messages[at..end].to_vec() })
+    while at < recent.len() {
+        let end = std.num.min(at + 100, recent.len())
+        if end - at == 1 { id.delete_message(recent[at], reason)? } else {
+            let body = std.json.encode(ManyMessages { messages: recent[at..end].to_vec() })
             tell(Request.post("/channels/$id/messages/bulk-delete", body).because(reason))?
         }
         at = end

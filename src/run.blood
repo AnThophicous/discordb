@@ -4,6 +4,10 @@ pub bundle Io = {
     Wire, http.Client, Bot, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals,
 }
 
+pub bundle Tools = {
+    Bot, http.Client, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks,
+}
+
 pub bundle Live = { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Live, Bot.Live }
 
 pub fn run(routes: (mut Router) -> Result<(), Error>) -> u8 needs { Io } {
