@@ -48,6 +48,12 @@ discordb dev
 
 Every guide, example and error code: [main.md](main.md).
 
+## What comes next
+
+The project will have voice bots, streams and Rich Presence (RPC). They aren't in this version.
+
+discordb wants to be a project that everyone can take part in. Trying it and saying what broke already helps: [how to help](CONTRIBUTING.md).
+
 ## How it is built
 
 | Folder | What is in it |
