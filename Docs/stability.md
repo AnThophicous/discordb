@@ -25,7 +25,7 @@ Until 1.0, the second number changes when something you wrote may have to change
 - Voice and music.
 - Rich Presence of the desktop app (RPC).
 - A cache: discordb doesn't keep servers, members or messages in memory. It is the main reason it uses little. Ask Discord, or [remember what you need](timers-and-state.md).
-- Windows and macOS were not tested.
+- A long life. Each version is tested and builds a bot on Linux, macOS and Windows, but the tests with a real bot were short so far, and only on Linux.
 
 ## Helping
 

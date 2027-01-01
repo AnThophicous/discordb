@@ -1,0 +1,19 @@
+name: blood
+description: Installs the compiler that workspace.blood asks for
+runs:
+  using: composite
+  steps:
+    - if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
+        curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-blood.sh" "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh"
+        sh "$RUNNER_TEMP/install-blood.sh" --root "$HOME/.blood" --version "$version"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $version = [regex]::Match((Get-Content -Raw workspace.blood), 'toolchain: "(.*)"').Groups[1].Value
+        Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install-blood.ps1"
+        & "$env:RUNNER_TEMP\install-blood.ps1" -Version $version
+        "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH

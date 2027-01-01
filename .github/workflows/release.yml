@@ -1,0 +1,356 @@
+name: release
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+concurrency:
+  group: release-${{ github.ref }}
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Build linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    container: almalinux:8
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: dnf install -y -q clang git lld
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - if: matrix.arch == 'x64'
+        run: |
+          blood build toolkit.main --release -o discordb
+          tools/release/pack.sh discordb linux-x64
+      - run: |
+          BLOOD_CPU=generic blood build toolkit.main --release -o discordb
+          tools/release/pack.sh discordb linux-${{ matrix.arch == 'x64' && 'x64-baseline' || 'arm64' }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist
+  static:
+    name: Build linux-${{ matrix.arch }}-static
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            triple: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - arch: arm64
+            triple: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - run: sudo apt-get update -q && sudo apt-get install -y -q musl-dev musl-tools
+      - run: tools/release/static_tls.sh ${{ matrix.arch }}
+      - run: |
+          BLOOD_CPU=generic blood build toolkit.main --release --target ${{ matrix.triple }} -o discordb
+          file discordb
+          ! readelf -l discordb | grep -q INTERP
+          tools/release/pack.sh discordb linux-${{ matrix.arch }}-static
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-${{ matrix.arch }}-static
+          path: dist
+  macos:
+    name: Build macos
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - run: |
+          blood build toolkit.main --release -o discordb
+          tools/release/pack.sh discordb macos-arm64
+          mv discordb discordb-arm64
+          blood build toolkit.main --release --target macos-x64 -o discordb
+          tools/release/pack.sh discordb macos-x64
+          mv discordb discordb-x64
+          lipo -create discordb-arm64 discordb-x64 -output discordb
+          codesign --force --sign - discordb
+          lipo -info discordb
+          tools/release/pack.sh discordb macos-universal
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: dist
+  windows:
+    name: Build windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - run: |
+          export SYSTEM_FIRST="/c/Windows/System32:$PATH"
+          PATH=$SYSTEM_FIRST blood build toolkit.main --release -o discordb.exe
+          tools/release/pack.sh discordb.exe windows-x64
+          PATH=$SYSTEM_FIRST BLOOD_CPU=x86-64 blood build toolkit.main --release -o discordb.exe
+          tools/release/pack.sh discordb.exe windows-x64-baseline
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: dist
+  android:
+    name: Build android-arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - run: |
+          BLOOD_CPU=generic blood build toolkit.main --release --target android-arm64 -o discordb
+          file discordb
+          tools/release/pack.sh discordb android-arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android
+          path: dist
+  packages:
+    name: Packages
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: linux-*-static
+          path: built
+          merge-multiple: true
+      - run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+      - run: PATH="$(go env GOPATH)/bin:$PATH" tools/release/packages.sh built
+      - uses: actions/upload-artifact@v6
+        with:
+          name: packages
+          path: dist
+  try-linux:
+    name: Try ${{ matrix.image }} on ${{ matrix.arch }}
+    needs: [linux, static]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        image:
+          - "almalinux:8"
+          - "almalinux:9"
+          - "alpine:3.18"
+          - "alpine:3.22"
+          - "amazonlinux:2"
+          - "amazonlinux:2023"
+          - "debian:10-slim"
+          - "debian:11-slim"
+          - "debian:12-slim"
+          - "debian:13-slim"
+          - "fedora:latest"
+          - "opensuse/leap:latest"
+          - "opensuse/tumbleweed:latest"
+          - "rockylinux:9"
+          - "ubuntu:18.04"
+          - "ubuntu:20.04"
+          - "ubuntu:22.04"
+          - "ubuntu:24.04"
+        include:
+          - arch: x64
+            image: "archlinux:latest"
+          - arch: x64
+            image: "centos:7"
+          - arch: x64
+            image: "busybox:latest"
+          - arch: x64
+            image: "ghcr.io/void-linux/void-musl-full:latest"
+    runs-on: ${{ matrix.arch == 'x64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: linux-${{ matrix.arch }}*
+          path: built
+          merge-multiple: true
+      - run: tools/release/try_image.sh "${{ matrix.image }}" ${{ matrix.arch }} built
+  try-older-processor:
+    name: Try a processor without AVX2
+    needs: [linux, static]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: linux-x64*
+          path: built
+          merge-multiple: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q qemu-user
+      - run: |
+          for target in linux-x64 linux-x64-baseline linux-x64-static; do mkdir -p "$target"; tar -C "$target" --strip-components 1 -xzf built/discordb-*-"$target".tar.gz; done
+          for target in linux-x64-baseline linux-x64-static; do qemu-x86_64 -cpu Nehalem "$target/discordb" explain 50013; done
+          if qemu-x86_64 -cpu Nehalem linux-x64/discordb explain 50013; then echo "linux-x64 was expected to need AVX2"; exit 1; fi
+  try-macos:
+    name: Try ${{ matrix.os }}
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: macos
+          path: built
+      - run: |
+          for target in macos-universal macos-${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}; do
+            mkdir "$target"; tar -C "$target" --strip-components 1 -xzf built/discordb-*-"$target".tar.gz
+            sh tools/release/smoke.sh "$PWD/$target/discordb" "$(tools/release/version.sh)"
+          done
+  try-windows:
+    name: Try ${{ matrix.os }}
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: windows-x64
+          - os: windows-2025
+            target: windows-x64-baseline
+          - os: windows-11-arm
+            target: windows-x64-baseline
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: windows
+          path: built
+      - run: |
+          7z x -bso0 built/discordb-*-${{ matrix.target }}.zip
+          sh tools/release/smoke.sh "$(echo "$PWD"/discordb-*-${{ matrix.target }}/discordb.exe)" "$(tools/release/version.sh)"
+  try-android:
+    name: Try Termux
+    needs: android
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: android
+          path: built
+      - run: |
+          mkdir android; tar -C android --strip-components 1 -xzf built/discordb-*-android-arm64.tar.gz
+          cp tools/release/smoke.sh tools/release/invented_token.sh android/
+          chmod -R a+rX android
+          mkdir authorities; cp -L /etc/ssl/certs/*.pem authorities/
+          docker run --rm --privileged -v "$PWD/android:/try:ro" -v "$PWD/authorities:/system/etc/security/cacerts:ro" termux/termux-docker:aarch64 sh /try/smoke.sh /try/discordb "$(tools/release/version.sh)"
+  try-packages:
+    name: Try ${{ matrix.kind }} on ${{ matrix.arch }}
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        kind: [deb, rpm, apk, archlinux, appimage]
+        exclude:
+          - arch: arm64
+            kind: archlinux
+    runs-on: ${{ matrix.arch == 'x64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: packages
+          path: built
+      - run: tools/release/try_package.sh ${{ matrix.kind }} ${{ matrix.arch }} built
+  try-whole:
+    name: Make and build a bot on ${{ matrix.os }}
+    needs: [linux, macos, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: macos-15
+            target: macos-arm64
+          - os: windows-2025
+            target: windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/blood
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: "{linux-x64,linux-arm64,macos,windows}"
+          path: built
+          merge-multiple: true
+      - run: tools/release/whole.sh ${{ matrix.target }} built
+  try-install:
+    name: Install on ${{ matrix.os }}
+    needs: [static, macos, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: "{linux-*-static,macos,windows}"
+          path: built
+          merge-multiple: true
+      - run: tools/release/try_install.sh
+  publish:
+    name: Publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, static, macos, windows, android, packages, try-linux, try-older-processor, try-macos, try-windows, try-android, try-packages, try-whole, try-install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+      - run: tools/release/publish.sh dist "$GITHUB_REF_NAME"

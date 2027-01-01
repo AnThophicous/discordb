@@ -135,6 +135,53 @@ test "the version changes only in the line of discordb" {
 }
 
 test "the service points to the folder of the bot" {
-    let text = service_file("Ana", "ana", "/home/ana/100% Bot")
+    let text = service_for(.Linux, Hosted { title: "Ana", package: "ana", user: "ana", folder: "/home/ana/100% Bot" }).text
     assert text.contains("User=ana\nWorkingDirectory=/home/ana/100%% Bot\nExecStart=\"/home/ana/100%% Bot/.discordb/bot\"")
+}
+
+test "each system gets the file its own service manager reads" {
+    let h = Hosted { title: "Ana & \"Bia\" <x>", package: "ana", user: "ana", folder: "/home/ana/A & B" }
+    for (os, path, when) in [
+        (std.os.Os.Linux, "deploy/ana.service", "with the computer"), (std.os.Os.MacOs, "deploy/discordb.ana.plist", "when you log in"),
+        (std.os.Os.Windows, "deploy/ana.xml", "when you log in"),
+    ] {
+        let s = service_for(os, h)
+        assert s.path == path && s.when == when && s.turn_on.len() == 2
+        for mark in ["@name@", "@user@", "@folder@", "@package@"] { assert !s.text.contains(mark) }
+    }
+    let plist = service_for(.MacOs, h).text
+    assert plist.starts_with("<?xml") && plist.contains("<string>/home/ana/A &amp; B/.discordb/bot</string>")
+    let task = service_for(.Windows, h).text
+    assert task.contains("<Command>\\home\\ana\\A &amp; B\\.discordb\\bot.exe</Command>")
+    assert task.contains("Ana &amp; &quot;Bia&quot; &lt;x&gt;, a Discord bot")
+}
+
+test "a processor older than the compiler is recognized" {
+    let recent = "processor\t: 0\nflags\t\t: fpu sse4_2 fma movbe f16c abm bmi1 avx2 bmi2\n"
+    assert !is_older(recent)
+    assert is_older(std.text.replace(recent, "avx2", "avx"))
+    assert is_older("flags\t\t: fpu sse4_2\n")
+    assert !is_older("Features\t: fp asimd aes atomics asimddp\n")
+    assert is_older("Features\t: fp asimd evtstrm crc32 cpuid\n")
+    assert !is_older("") && !is_older("model name\t: something\n")
+}
+
+test "the compiler gets what each computer needs" {
+    let vars: Vec<(str, str)> = [("Path", "D:\\tools"), ("SystemRoot", "D:\\Win"), ("BLOOD_CPU", "")]
+    assert fitted(vars, false, false) is .None
+    let windows = fitted(vars, false, true) ?? []
+    assert windows.contains("Path=D:\\Win\\System32;D:\\tools") && windows.len() == 3
+    let older = fitted(vars, true, false) ?? []
+    assert older.contains("BLOOD_CPU=generic") && older.contains("Path=D:\\tools") && older.len() == 3
+    assert fitted([("BLOOD_CPU", "znver4")], true, false) is .None
+}
+
+test "a new build takes the place of the last one" {
+    provide { std.sys.MemFs } {
+        save("bot.new", "second")?
+        save("bot", "first")?
+        swap_in("bot.new", "bot")?
+        assert load("bot")? == .Some("second") && load("bot.new")? is .None
+        assert (try swap_in("bot.new", "bot")) is .Err(_)
+    }
 }

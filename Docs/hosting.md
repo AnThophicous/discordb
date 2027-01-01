@@ -1,8 +1,8 @@
 # Leaving the bot on
 
-A bot only answers while it runs. Any Linux computer that stays on will do: it needs no open port and no address of its own.
+A bot only answers while it runs. Any computer that stays on will do: it needs no open port and no address of its own. `discordb deploy` writes what each system needs to keep it on.
 
-## With systemd
+## On Linux, with systemd
 
 On the server, inside the project:
 
@@ -26,9 +26,41 @@ discordb build --release
 sudo systemctl restart my_bot
 ```
 
+## On macOS
+
+`discordb deploy` writes `deploy/discordb.my_bot.plist`, for launchd:
+
+```sh
+cp deploy/discordb.my_bot.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/discordb.my_bot.plist
+```
+
+The bot starts when you log in and comes back if it fails. After a change, `discordb build --release` and:
+
+```sh
+launchctl kickstart -k gui/$(id -u)/discordb.my_bot
+```
+
+## On Windows
+
+`discordb deploy` writes `deploy/my_bot.xml`, for the Task Scheduler:
+
+```powershell
+schtasks /create /tn my_bot /xml deploy/my_bot.xml
+schtasks /run /tn my_bot
+```
+
+The bot starts when you log in and comes back if it fails. To publish a change, stop it, build it and start it again:
+
+```powershell
+schtasks /end /tn my_bot
+discordb build --release
+schtasks /run /tn my_bot
+```
+
 ## Without building on the server
 
-`.discordb/bot` is a single file. Copy it with `discord.toml` and `.env` to a computer with the same kind of processor, and start it in that folder:
+`.discordb/bot` is a single file. Copy it with `discord.toml` and `.env` to a computer with the same system and the same kind of processor, and start it in that folder. When the server is [older than your computer](computers.md#older-processors), build with `BLOOD_CPU=generic`.
 
 ```sh
 ./bot

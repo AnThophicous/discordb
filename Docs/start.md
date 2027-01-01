@@ -1,16 +1,32 @@
 # Start here
 
-From nothing to a bot that answers, on Linux. It takes Blood 0.0.28, git and a Discord account.
+From nothing to a bot that answers. It takes [Blood](https://github.com/anomalyco/blood) 0.0.28 or later, git and a Discord account.
 
 ## 1. Install `discordb`
+
+On Linux, macOS or Termux:
+
+```sh
+curl -fsSL https://anthophicous.github.io/discordb/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://anthophicous.github.io/discordb/install.ps1 | iex
+```
+
+It takes the file for your computer from the [releases page](https://github.com/AnThophicous/discordb/releases), checks its sum and puts it in `~/.local/bin`, or in `%LOCALAPPDATA%\discordb\bin` on Windows. `DISCORDB_TO` chooses another folder. You can also [take the file yourself](computers.md#which-file-to-take), or a package of your distribution.
+
+`discordb info` shows the versions of discordb and of Blood when both are there.
+
+To build it from the code:
 
 ```sh
 git clone https://github.com/AnThophicous/discordb
 cd discordb
 blood build toolkit.main --release -o ~/.local/bin/discordb
 ```
-
-`discordb info` shows the two versions when it worked. If the command isn't found, put `~/.local/bin` in your `PATH`.
 
 ## 2. Create the bot on Discord
 

@@ -136,7 +136,7 @@ priv fn inspect_token(mut out: Vec<Check>, settings: Settings) -> bool needs { I
 
 priv fn inspect_env_file(mut out: Vec<Check>) needs { std.sys.Fs } {
     let stat = std.sys.Fs.stat(ENV_FILE) catch { std.sys.IoError { .. } => return }
-    if stat.mode.to_u64() & 63 != 0 {
+    if !std.os.windows() && stat.mode.to_u64() & 63 != 0 {
         add_check(mut out, "Secrets", .Careful, "other people on this computer can read $ENV_FILE", "Run `chmod 600 $ENV_FILE`.")
     }
     let ignored = match try read_file(".gitignore") { .Ok(.Some(t)) => ignores_env(t), _ => false }

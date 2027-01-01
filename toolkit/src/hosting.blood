@@ -1,0 +1,167 @@
+namespace toolkit
+
+@derive(cli.Command)
+pub struct DeployArgs {
+    @cli.Command(help: "The user of the computer that runs the bot, on Linux", default: "")
+    user: str,
+}
+
+const DEPLOYED: str = "deploy"
+
+@derive(Eq, Show)
+struct Service { path: str, text: str, turn_on: Vec<str>, restart: str, when: str }
+
+struct Hosted { title: str, package: str, user: str, folder: str }
+
+fn in_xml(text: str) -> str {
+    let out = text.clone()
+    for (odd, safe) in [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")] { out = std.text.replace(out, odd, safe) }
+    out
+}
+
+fn stamped(template: str, title: str, user: str, folder: str, package: str) -> str {
+    let out = template.trim_start()
+    for (key, value) in [("@name@", title.clone()), ("@user@", user.clone()), ("@folder@", folder.clone()), ("@package@", package.clone())] {
+        out = std.text.replace(out, key, value)
+    }
+    out
+}
+
+fn service_for(os: std.os.Os, h: Hosted) -> Service {
+    match os {
+        .MacOs => launchd_service(h),
+        .Windows => windows_task(h),
+        _ => systemd_service(h),
+    }
+}
+
+fn systemd_service(h: Hosted) -> Service {
+    let path = "$DEPLOYED/${h.package}.service"
+    Service {
+        path: path.clone(), text: stamped(SYSTEMD_TEMPLATE, h.title, h.user, std.text.replace(h.folder, "%", "%%"), h.package),
+        turn_on: ["sudo cp $path /etc/systemd/system/", "sudo systemctl enable --now ${h.package}"],
+        restart: "sudo systemctl restart ${h.package}", when: "with the computer",
+    }
+}
+
+fn launchd_service(h: Hosted) -> Service {
+    let label = "discordb.${h.package}"
+    let path = "$DEPLOYED/$label.plist"
+    Service {
+        path: path.clone(), text: stamped(LAUNCHD_TEMPLATE, in_xml(h.title), "", in_xml(h.folder), h.package),
+        turn_on: ["cp $path ~/Library/LaunchAgents/", "launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$label.plist"],
+        restart: "launchctl kickstart -k gui/$(id -u)/$label", when: "when you log in",
+    }
+}
+
+fn windows_task(h: Hosted) -> Service {
+    let path = "$DEPLOYED/${h.package}.xml"
+    let folder = in_xml(std.text.replace(h.folder, "/", "\\"))
+    Service {
+        path: path.clone(), text: stamped(TASK_TEMPLATE, in_xml(h.title), "", folder, h.package),
+        turn_on: ["schtasks /create /tn ${h.package} /xml $path", "schtasks /run /tn ${h.package}"],
+        restart: "schtasks /end /tn ${h.package}` and `schtasks /run /tn ${h.package}", when: "when you log in",
+    }
+}
+
+fn deploy(args: DeployArgs) -> u8 needs { Desk } fails { Trouble } {
+    let settings = settings_here()?
+    let name = package_name()?
+    let folder = std.sys.Fs.resolve(".") catch { e => fail from_io("The folder of the bot can't be found", e) }
+    let user = if args.user.is_empty() { std.sys.Env.var_non_empty("USER") ?? "root" } else { args.user.clone() }
+    for (what, text) in [("The name of the bot", settings.bot.name.clone()), ("The name of the user", user.clone()), ("The folder", folder.clone())] {
+        if has_control(text) { fail trouble("$what has a key that a service file can't hold.") }
+    }
+    let discord_token = try discordb.saved_token(settings)
+    if discord_token is .Err(e) { fail from_bot(e) }
+    build(true)?
+    let service = service_for(std.os.target(), Hosted { title: settings.bot.name.clone(), package: name, user, folder })
+    save(service.path, service.text)?
+    say("")
+    say("  The bot is built for speed, and ${service.path} starts it ${service.when}.")
+    say("")
+    say("  Turn it on:")
+    say("")
+    for line in service.turn_on { say("    $line") }
+    say("")
+    say("  After you change the code, `discordb build --release` and `${service.restart}`.")
+    say("")
+    0
+}
+
+const SYSTEMD_TEMPLATE: str = r#"
+[Unit]
+Description=@name@, a Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@user@
+WorkingDirectory=@folder@
+ExecStart="@folder@/.discordb/bot"
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+"#
+
+const LAUNCHD_TEMPLATE: str = r#"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>discordb.@package@</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@folder@/.discordb/bot</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@folder@</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+</dict>
+</plist>
+"#
+
+const TASK_TEMPLATE: str = r#"
+<?xml version="1.0"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>@name@, a Discord bot</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+    </LogonTrigger>
+  </Triggers>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+  </Settings>
+  <Actions>
+    <Exec>
+      <Command>@folder@\.discordb\bot.exe</Command>
+      <WorkingDirectory>@folder@</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"#

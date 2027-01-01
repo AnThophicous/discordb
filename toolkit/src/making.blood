@@ -91,7 +91,7 @@ fn filled(template: str, b: Blueprint) -> str {
     out
 }
 
-const TOOLCHAIN: str = "0.0.28"
+const TOOLCHAIN: str = "0.0.29"
 
 fn files_of(b: Blueprint) -> Vec<(str, str, str)> {
     let out: Vec<(str, str, str)> = [
@@ -167,7 +167,7 @@ fn begin_git(folder: str) needs { std.sys.Process } {
     let _ = std.sys.Process.run_status(cmd) catch { _ => return }
 }
 
-fn first_fetch(folder: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+fn first_fetch(folder: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     say("  Fetching the libraries.")
     let cmd = blood(["pkg", "lock"])
     std.sys.in_dir(mut cmd, folder)

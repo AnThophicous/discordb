@@ -6,14 +6,6 @@ pub struct UpdateArgs {
     to: str,
 }
 
-@derive(cli.Command)
-pub struct DeployArgs {
-    @cli.Command(help: "The user of the computer that runs the bot", default: "")
-    user: str,
-}
-
-const DEPLOYED: str = "deploy"
-
 fn with_tag(package: str, tag: str) -> Option<(str, str)> {
     let out: Vec<str> = []
     let before: Option<str> = .None
@@ -45,56 +37,3 @@ fn update(args: UpdateArgs) -> u8 needs { Desk } fails { Trouble } {
     say(if old == tag { "The bot already used discordb $tag, and now has its latest files." } else { "The bot went from discordb $old to $tag. `discordb dev` tells if something in it has to change." })
     0
 }
-
-fn service_file(title: str, user: str, folder: str) -> str {
-    let out = SERVICE_TEMPLATE.trim_start()
-    for (key, value) in [("@name@", title.clone()), ("@user@", user.clone()), ("@folder@", std.text.replace(folder, "%", "%%"))] { out = std.text.replace(out, key, value) }
-    out
-}
-
-fn deploy(args: DeployArgs) -> u8 needs { Desk } fails { Trouble } {
-    let settings = settings_here()?
-    let name = package_name()?
-    let folder = std.sys.Fs.read_link("/proc/self/cwd") catch { e => fail from_io("The folder of the bot can't be found", e) }
-    let user = if args.user.is_empty() { std.sys.Env.var_non_empty("USER") ?? "root" } else { args.user.clone() }
-    for (what, text) in [("The name of the bot", settings.bot.name.clone()), ("The name of the user", user.clone()), ("The folder", folder.clone())] {
-        if has_control(text) { fail trouble("$what has a key that a service file can't hold.") }
-    }
-    let discord_token = try discordb.saved_token(settings)
-    if discord_token is .Err(e) { fail from_bot(e) }
-    build(true)?
-    let path = "$DEPLOYED/$name.service"
-    save(path, service_file(settings.bot.name, user, folder))?
-    say("")
-    say("  The bot is built for speed, and $path starts it with the computer.")
-    say("")
-    say("  Turn it on:")
-    say("")
-    say("    sudo cp $path /etc/systemd/system/")
-    say("    sudo systemctl enable --now $name")
-    say("")
-    say("  After you change the code, `discordb build --release` and `sudo systemctl restart $name`.")
-    say("")
-    0
-}
-
-const SERVICE_TEMPLATE: str = r#"
-[Unit]
-Description=@name@, a Discord bot
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=@user@
-WorkingDirectory=@folder@
-ExecStart="@folder@/.discordb/bot"
-Restart=on-failure
-RestartSec=10
-TimeoutStopSec=30
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-
-[Install]
-WantedBy=multi-user.target
-"#

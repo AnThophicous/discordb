@@ -1,0 +1,55 @@
+namespace toolkit
+
+const ANY_PROCESSOR: str = "BLOOD_CPU=generic"
+const X64_PARTS: str = "avx2 bmi1 bmi2 f16c fma movbe abm"
+const ARM64_PARTS: str = "atomics asimddp"
+const OLDER_COMPUTERS: str = "https://github.com/AnThophicous/discordb/blob/main/Docs/computers.md#older-processors"
+
+fn is_older(about: str) -> bool {
+    for line in about.lines() {
+        let halves = line.split(":")
+        if halves.len() < 2 { continue }
+        let wanted = match halves[0].trim() { "flags" => X64_PARTS, "Features" => ARM64_PARTS, _ => continue }
+        let has = halves[1].split(" ")
+        return wanted.split(" ").any({ part => !has.contains(part) })
+    }
+    false
+}
+
+fn on_older_computer() -> bool needs { std.sys.Fs } {
+    if std.os.target() != .Linux { return false }
+    let about = std.sys.Fs.read_text("/proc/cpuinfo") catch { _ => return false }
+    is_older(about)
+}
+
+fn too_old() -> Trouble {
+    trouble("The compiler of Blood doesn't run on this processor, which is older than the ones it was made for.", "There is a way around it: $OLDER_COMPUTERS")
+}
+
+fn fitted(vars: Vec<(str, str)>, older: bool, windows: bool) -> Option<Vec<str>> {
+    let chosen = vars.any({ kv => kv.0 == "BLOOD_CPU" && !kv.1.is_empty() })
+    let any_processor = older && !chosen
+    if !any_processor && !windows { return .None }
+    let root = "C:\\Windows"
+    for (k, v) in vars { if std.text.ascii_lower_str(k) == "systemroot" { root = v.clone() } }
+    let env: Vec<str> = []
+    for (k, v) in vars {
+        if any_processor && k == "BLOOD_CPU" { continue }
+        env.push(if windows && std.text.ascii_lower_str(k) == "path" { "$k=$root\\System32;$v" } else { "$k=$v" })
+    }
+    if any_processor { env.push("$ANY_PROCESSOR") }
+    .Some(env)
+}
+
+fn fit_computer(mut cmd: std.sys.Command) needs { std.sys.Env, std.sys.Fs } {
+    cmd.env = fitted(std.sys.Env.vars(), on_older_computer(), std.os.windows())
+}
+
+fn swap_in(fresh: str, current: str) needs { std.sys.Fs } fails { Trouble } {
+    if std.os.windows() {
+        let aside = "$current.old"
+        std.sys.Fs.remove(aside) catch { _ => () }
+        std.sys.Fs.rename(current, aside) catch { _ => () }
+    }
+    std.sys.Fs.rename(fresh, current) catch { e => fail from_io("$current can't be replaced", e) }
+}

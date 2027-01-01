@@ -1,0 +1,24 @@
+name: discordb
+arch: ${GO_ARCH}
+platform: linux
+version: ${VERSION}
+section: devel
+maintainer: AnThophicous <273256966+AnThophicous@users.noreply.github.com>
+description: Makes, runs and looks after Discord bots written in Blood
+homepage: https://github.com/AnThophicous/discordb
+license: Apache-2.0
+recommends: [git]
+contents:
+  - src: ${FOLDER}/discordb
+    dst: /usr/bin/discordb
+    file_info: { mode: 0755 }
+  - src: ${FOLDER}/LICENSE
+    dst: /usr/share/licenses/discordb/LICENSE
+  - src: ${FOLDER}/NOTICE
+    dst: /usr/share/licenses/discordb/NOTICE
+  - src: ${FOLDER}/discordb.bash
+    dst: /usr/share/bash-completion/completions/discordb
+  - src: ${FOLDER}/discordb.zsh
+    dst: /usr/share/zsh/site-functions/_discordb
+  - src: ${FOLDER}/discordb.fish
+    dst: /usr/share/fish/vendor_completions.d/discordb.fish

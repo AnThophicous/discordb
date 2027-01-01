@@ -62,7 +62,7 @@ fn show_log(args: LogsArgs) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Std
     }
 }
 
-fn show_versions() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn show_versions() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     say("discordb ${discordb.VERSION}")
     say(blood_version()?)
     0

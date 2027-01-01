@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=discordb
+Comment=Makes, runs and looks after Discord bots written in Blood
+Exec=discordb
+Icon=discordb
+Terminal=true
+Categories=Development;

@@ -5,6 +5,7 @@
 - [Start here](Docs/start.md): from nothing to a bot that answers
 - [The `discordb` command](Docs/toolkit.md)
 - [Settings](Docs/settings.md): every line of `discord.toml`, and `.env`
+- [What works on each computer](Docs/computers.md): every system, and processors without AVX2
 - [What to expect](Docs/stability.md): where discordb fits and where it doesn't yet
 
 ## Make the bot do things

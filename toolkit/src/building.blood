@@ -10,14 +10,17 @@ fn build(release: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails
     let name = package_name()?
     std.sys.Fs.make_dir_all(".discordb") catch { e => fail from_io(".discordb can't be made", e) }
     let locked = std.sys.Fs.exists("package.lock") catch { _ => false }
-    if !locked && run_here(blood(["pkg", "lock"]))? != 0 { fail trouble("The libraries of the bot couldn't be fetched.", "Look at the lines above. The first time needs the internet.") }
-    let words: Vec<str> = ["build", "$name.main", "-o", "$BINARY.new"]
+    if !locked && run_here(blood(["pkg", "lock"]))? != 0 {
+        if on_older_computer() { let _ = blood_version()? }
+        fail trouble("The libraries of the bot couldn't be fetched.", "Look at the lines above. The first time needs the internet.")
+    }
+    let words: Vec<str> = ["build", "$name.main", "-o", FRESH]
     if release { words.push("--release") }
     if run_here(blood(words))? != 0 {
         let older = std.sys.Fs.exists(BINARY) catch { _ => false }
         fail trouble("The bot doesn't build.", "The lines above say where.${if older { " The last one that did is still in $BINARY." } else { "" }}")
     }
-    std.sys.Fs.rename("$BINARY.new", BINARY) catch { e => fail from_io("$BINARY can't be replaced", e) }
+    swap_in(FRESH, BINARY)?
 }
 
 fn build_and_run(args: RunArgs) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Trouble } {

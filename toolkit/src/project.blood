@@ -1,6 +1,7 @@
 namespace toolkit
 
-const BINARY: str = ".discordb/bot"
+const BINARY: str = ".discordb/bot${std.os.EXE_SUFFIX}"
+const FRESH: str = ".discordb/bot.new${std.os.EXE_SUFFIX}"
 const SETTINGS: str = "discord.toml"
 const PACKAGE: str = "package.blood"
 const ROUTES: str = "src/routes.blood"
@@ -51,9 +52,10 @@ fn cant_start(name: str, e: std.sys.IoError) -> Trouble {
     from_io("$name doesn't start", e)
 }
 
-fn blood(args: Vec<str>) -> std.sys.Command needs { std.sys.Env } {
+fn blood(args: Vec<str>) -> std.sys.Command needs { std.sys.Env, std.sys.Fs } {
     let cmd = std.sys.command(std.sys.Env.var_non_empty("DISCORDB_BLOOD") ?? "blood")
     for a in args { std.sys.arg(mut cmd, a) }
+    fit_computer(mut cmd)
     cmd
 }
 

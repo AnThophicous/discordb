@@ -1,7 +1,7 @@
 # discordb
 
-[![Blood 0.0.28](https://img.shields.io/badge/Blood-0.0.28-a3122a)](https://github.com/anomalyco/blood)
-[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-5865f2)](CHANGELOG.md)
+[![Blood 0.0.29](https://img.shields.io/badge/Blood-0.0.29-a3122a)](https://github.com/anomalyco/blood)
+[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-5865f2)](CHANGELOG.md)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-444)](LICENSE)
 
 discordb is a framework for writing Discord bots in [Blood](https://github.com/anomalyco/blood). A command is a struct, its options are the fields, and the compiler checks them. The `discordb` command makes the project, runs it while you write, and finds what is wrong.
@@ -28,13 +28,19 @@ fn Hello.run(c: Hello, ctx: discordb.Context) needs { discordb.Tools } fails { d
 
 ## Install
 
-On Linux, with [Blood 0.0.28](https://github.com/anomalyco/blood) and git:
+On Linux, macOS or Termux:
 
 ```sh
-git clone https://github.com/AnThophicous/discordb
-cd discordb
-blood build toolkit.main --release -o ~/.local/bin/discordb
+curl -fsSL https://anthophicous.github.io/discordb/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://anthophicous.github.io/discordb/install.ps1 | iex
+```
+
+There are also [packages and files for each system](https://github.com/AnThophicous/discordb/releases), one of them for processors without AVX2. To build a bot you also need [Blood](https://github.com/anomalyco/blood). [What works on each computer](Docs/computers.md).
 
 Then make a bot:
 
@@ -46,7 +52,7 @@ discordb dev
 
 `discordb new` asks for the token of the bot. [Where to get it, step by step](Docs/start.md).
 
-Every guide, example and error code: [main.md](main.md).
+Every guide, example and error code: [on the site](https://anthophicous.github.io/discordb/docs/) or in [main.md](main.md).
 
 ## What comes next
 
@@ -64,6 +70,7 @@ discordb wants to be a project that everyone can take part in. Trying it and say
 | `src/rest`, `src/api` | Requests, limits and retries, and one function for each thing the API does |
 | `src/compose`, `src/model`, `src/events` | Messages, what Discord sends, and events |
 | `toolkit` | The `discordb` command |
+| `site` | The site, made from the same guides |
 
 An event comes in through the gateway and waits in the queue. A worker takes it and runs your function, and what the function sends goes out through `src/rest`, which waits when Discord asks. Nothing is kept in memory beyond that.
 

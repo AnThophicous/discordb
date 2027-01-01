@@ -18,7 +18,7 @@ It works from any folder inside the project. `discordb COMMAND --help` shows the
 | `discordb status` | How the running bot is doing |
 | `discordb logs -f` | Follows the log |
 | `discordb update` | Moves the bot to the version of discordb that came with the command |
-| `discordb deploy` | Prepares the bot to [run on a server](hosting.md) |
+| `discordb deploy` | Prepares the bot to [stay on](hosting.md), on Linux, macOS or Windows |
 | `discordb info` | The versions in use |
 
 ## `new`

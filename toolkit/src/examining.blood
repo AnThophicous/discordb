@@ -17,7 +17,7 @@ fn examine(args: DoctorArgs) -> u8 needs { Desk } fails { Trouble } {
     if list.any({ c => c.verdict == .Bad }) { 1 } else { 0 }
 }
 
-fn check_blood() -> discordb.Check needs { std.sys.Env, std.sys.Process } {
+fn check_blood() -> discordb.Check needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let seen = try blood_version()
     match seen {
         .Ok(v) => discordb.Check { name: "Blood", verdict: .Good, found: v.clone() },
@@ -25,10 +25,13 @@ fn check_blood() -> discordb.Check needs { std.sys.Env, std.sys.Process } {
     }
 }
 
-fn blood_version() -> str needs { std.sys.Env, std.sys.Process } fails { Trouble } {
+fn blood_version() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Trouble } {
     let out = captured(blood(["--version"]))?
     let text = out.stdout.trim()
-    if text.is_empty() { fail trouble("`blood --version` says nothing.", "Install Blood again.") }
+    if text.is_empty() {
+        if on_older_computer() { fail too_old() }
+        fail trouble("`blood --version` says nothing.", "Install Blood again.")
+    }
     text
 }
 
@@ -57,7 +60,7 @@ fn fix_files() -> Vec<str> needs { std.sys.Fs } fails { Trouble } {
     }
     if env is .Some(text) {
         let stat = std.sys.Fs.stat(".env") catch { e => fail from_io(".env can't be read", e) }
-        if stat.mode.to_u64() & 63 != 0 { save_secret(".env", text)?; done.push("only you can read .env") }
+        if !std.os.windows() && stat.mode.to_u64() & 63 != 0 { save_secret(".env", text)?; done.push("only you can read .env") }
     }
     done
 }
