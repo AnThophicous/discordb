@@ -214,13 +214,13 @@ struct Ban {
     @discordb.Command(description: "Who leaves")
     who: discordb.UserId,
     @discordb.Command(description: "Why, for the audit log", max_length: 400)
-    reason: Option<str>,
+    reason: str = "",
     @discordb.Command(description: "How many hours of messages to delete", max: 168)
     delete_hours: u64 = 0,
 }
 
 fn Ban.run(c: Ban, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
-    ctx.guild()?.ban(c.who, reason: c.reason ?? "", delete_hours: c.delete_hours)?
+    ctx.guild()?.ban(c.who, reason: c.reason, delete_hours: c.delete_hours)?
     ctx.reply("${c.who.mention()} is banned.")?
 }
 "#
@@ -234,11 +234,11 @@ struct Kick {
     @discordb.Command(description: "Who leaves")
     who: discordb.UserId,
     @discordb.Command(description: "Why, for the audit log", max_length: 400)
-    reason: Option<str>,
+    reason: str = "",
 }
 
 fn Kick.run(c: Kick, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
-    ctx.guild()?.kick(c.who, c.reason ?? "")?
+    ctx.guild()?.kick(c.who, c.reason)?
     ctx.reply("${c.who.mention()} is out.")?
 }
 "#
@@ -254,11 +254,11 @@ struct Quiet {
     @discordb.Command(description: "For how long, such as 10m, 2h or 7d")
     span: std.time.Duration,
     @discordb.Command(description: "Why, for the audit log", max_length: 400)
-    reason: Option<str>,
+    reason: str = "",
 }
 
 fn Quiet.run(c: Quiet, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
-    ctx.guild()?.timeout(c.who, c.span, c.reason ?? "")?
+    ctx.guild()?.timeout(c.who, c.span, c.reason)?
     ctx.reply("${c.who.mention()} is quiet for now.")?
 }
 "#

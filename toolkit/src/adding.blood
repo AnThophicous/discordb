@@ -86,11 +86,11 @@ namespace @package@
 @discordb.Command(@named@description: "@label@")
 struct @Type@ {
     @discordb.Command(description: "Some words")
-    words: Option<str>,
+    words: str = "@label@",
 }
 
 fn @Type@.run(c: @Type@, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
-    ctx.reply(c.words ?? "@label@")?
+    ctx.reply(c.words)?
 }
 "#
 
