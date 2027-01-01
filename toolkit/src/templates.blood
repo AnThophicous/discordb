@@ -220,7 +220,7 @@ struct Ban {
 }
 
 fn Ban.run(c: Ban, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
-    ctx.guild()?.ban(c.who, reason: c.reason, delete_hours: c.delete_hours)?
+    ctx.guild()?.ban(c.who, reason: c.reason.clone(), delete_hours: c.delete_hours)?
     ctx.reply("${c.who.mention()} is banned.")?
 }
 "#
