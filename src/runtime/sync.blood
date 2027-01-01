@@ -1,14 +1,15 @@
 namespace discordb
 
-priv const COMPARED_KEYS: str = "type name description options default_member_permissions nsfw contexts integration_types required choices value channel_types file_types min_value max_value min_length max_length autocomplete handler"
+priv const COMPARED_KEYS: str = "type name description options default_member_permissions nsfw required choices value channel_types file_types min_value max_value min_length max_length autocomplete handler"
+priv const GLOBAL_KEYS: str = "contexts integration_types"
 priv const ENTRY_POINT: u64 = 4
 
-priv fn plain(v: std.json.Value) -> str {
+priv fn plain(v: std.json.Value, global: bool = true) -> str {
     if v is .Object { .. } {
         let parts: Vec<str> = []
-        for key in COMPARED_KEYS.split(" ") {
+        for key in (if global { "$COMPARED_KEYS $GLOBAL_KEYS" } else { COMPARED_KEYS }).split(" ") {
             if v.get_view(key) is .Some(inner) {
-                let text = plain(inner)
+                let text = plain(inner, global)
                 if !text.is_empty() { parts.push("\"$key\":$text") }
             }
         }
@@ -16,7 +17,7 @@ priv fn plain(v: std.json.Value) -> str {
     }
     if v is .List { .. } {
         let parts: Vec<str> = []
-        for i in 0..v.len() { if v.at_view(i) is .Some(inner) { parts.push(plain(inner)) } }
+        for i in 0..v.len() { if v.at_view(i) is .Some(inner) { parts.push(plain(inner, global)) } }
         return if parts.is_empty() { "" } else { "[${std.text.join(parts, ",")}]" }
     }
     let text = std.json.encode(v)
@@ -25,11 +26,11 @@ priv fn plain(v: std.json.Value) -> str {
 
 priv struct Sorted { ours: Vec<str>, entry_points: Vec<str> }
 
-priv fn registered(answer: std.json.Value) -> Sorted {
+priv fn registered(answer: std.json.Value, global: bool = true) -> Sorted {
     let out = Sorted { ours: [], entry_points: [] }
     for i in 0..answer.len() {
         let .Some(c) = answer.at_view(i) else { continue }
-        if json_number(c, "type") == ENTRY_POINT { out.entry_points.push(plain(c)) } else { out.ours.push(plain(c)) }
+        if json_number(c, "type") == ENTRY_POINT { out.entry_points.push(plain(c)) } else { out.ours.push(plain(c, global)) }
     }
     out.ours.sort()
     out
@@ -42,11 +43,11 @@ priv fn commands_path(app: ApplicationId, guild: Option<GuildId>) -> str {
 priv fn sync_commands(app: ApplicationId, specs: Vec<CommandSpec>, guild: Option<GuildId>) -> bool needs { Bot } fails { Error } {
     let path = commands_path(app, guild)
     let wanted: Vec<str> = [command_json(c) for c in specs]
-    let now = registered(Bot.send(Request.get(path))?.json()?)
+    let now = registered(Bot.send(Request.get(path))?.json()?, guild.is_none())
     let ours: Vec<str> = []
     for w in wanted {
         let v = std.json.Value.parse(w) catch { bad => fail Error.Commands("a command can't be written: $bad") }
-        ours.push(plain(v))
+        ours.push(plain(v, guild.is_none()))
     }
     ours.sort()
     if ours == now.ours { return false }

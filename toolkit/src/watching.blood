@@ -16,6 +16,10 @@ fn show_status() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.S
     let h = std.json.decode<discordb.Health>(text) catch { bad => fail trouble("$path can't be read: $bad") }
     let now = (std.sys.Clock.wall().ns / 1_000_000).to_u64()
     let age = now.saturating_sub(h.written_ms)
+    if h.stopped {
+        say("${h.name} stopped ${span(age)} ago.")
+        return 1
+    }
     if age > STALE_MS {
         say("${h.name} isn't running: the last sign of it is from ${span(age)} ago.")
         return 1
@@ -24,7 +28,7 @@ fn show_status() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.S
     say("  ${painted(h.name, "1")} ${h.version} ${if h.is_online() { "is online" } else { "is connecting" }}, up for ${span(now.saturating_sub(h.started_ms))}")
     say("")
     say("    ${padded("servers", 12)}${h.servers}")
-    say("    ${padded("latency", 12)}${h.latency_ms()} ms")
+    say("    ${padded("latency", 12)}${if h.latency_ms() == 0 { "not measured yet" } else { "${h.latency_ms()} ms" }}")
     say("    ${padded("events", 12)}${h.events.handled} handled, ${h.events.failed} failed, ${h.events.dropped} dropped")
     say("    ${padded("requests", 12)}${h.requests.sent} sent, ${h.requests.limited} slowed down, ${h.requests.refused} refused")
     for w in h.warnings { say("\n  ${w.code}  ${w.text}\n${wrapped(w.fix, 76, "        ")}") }

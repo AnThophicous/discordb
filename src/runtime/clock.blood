@@ -19,7 +19,7 @@ priv fn keep_time(timers: Vec<Timer>) needs { Bot, std.sys.Clock, std.sys.Fs, st
         }
         if now >= health_due {
             keep_health(settings.health_file)
-            health_due = now + HEALTH_EVERY_MS
+            health_due = now + if Bot.health().is_online() { HEALTH_EVERY_MS } else { 1_000 }
         }
         std.sys.Clock.sleep(std.time.millis(TICK_MS.to_i64()))
     }

@@ -64,7 +64,8 @@ pub layer Bot.Live: Bot
     }
     fn settings() -> Settings { desk.with { d => d.settings.clone() } }
     fn health() -> Health {
-        let h = desk.with { d => d.health.clone() }
+        let (h, stopped) = desk.with { d => (d.health.clone(), d.stopping) }
+        h.stopped = stopped
         h.requests = room.with { m => m.counts }
         h.written_ms = wall_ms()
         h

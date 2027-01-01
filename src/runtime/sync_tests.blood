@@ -1,0 +1,23 @@
+namespace discordb
+
+priv fn ping_spec() -> CommandSpec { CommandSpec { name: "ping", description: "Answers pong" } }
+
+test "commands of a server that didn't change aren't sent again" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/applications/2/guilds/5/commands", r#"[{"id":"18","type":1,"name":"ping","description":"Answers pong","default_member_permissions":null,"name_localizations":null,"nsfw":false}]"#)
+        assert !sync_commands(ApplicationId.new(2), [ping_spec()], .Some(GuildId.new(5)))?
+        assert sent() == ["GET /applications/2/guilds/5/commands"]
+    }
+}
+
+test "a command for every server is sent again when where it works changes" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), Offline } {
+        Bot.open(Opening { token: "secret" })
+        answers(.Get, "/applications/2/commands", r#"[{"id":"18","type":1,"name":"ping","description":"Answers pong","contexts":[0,1,2],"integration_types":[0]},{"id":"19","type":4,"name":"launch","handler":2}]"#)
+        answers(.Put, "/applications/2/commands", "[]")
+        assert sync_commands(ApplicationId.new(2), [ping_spec()], .None)?
+        assert sent() == ["GET /applications/2/commands", "PUT /applications/2/commands"]
+        assert sent_body(1).contains("launch")
+    }
+}
