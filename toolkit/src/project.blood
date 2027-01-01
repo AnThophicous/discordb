@@ -18,8 +18,7 @@ fn outside() -> Option<str> needs { std.sys.Fs } fails { Trouble } {
 fn again_from(root: str) -> u8 needs { std.sys.Env, std.sys.Process } fails { Trouble } {
     let me = std.sys.Process.self_path() catch { e => fail from_io("discordb can't find itself", e) }
     let cmd = std.sys.command(me)
-    let i: u64 = 1
-    while std.sys.Env.arg(i) is .Some(a) { std.sys.arg(mut cmd, a); i += 1 }
+    for a in std.os.args() { std.sys.arg(mut cmd, a) }
     std.sys.in_dir(mut cmd, root)
     run_here(cmd)?
 }

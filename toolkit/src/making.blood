@@ -130,7 +130,7 @@ fn write_project(folder: str, b: Blueprint) needs { std.sys.Fs, std.sys.Stdio, s
     let inside = std.sys.Fs.list(folder) catch { _ => [] }
     if !inside.is_empty() { fail trouble("$folder already exists and has something in it.", "Choose another name, or `--into` another folder.") }
     say("")
-    say("  ${painted(b.title, "1")} is in $folder")
+    say("  ${painted(b.title, "1")} is in ${if folder.starts_with("/") || folder.starts_with(".") { folder } else { "./$folder" }}")
     say("")
     for (path, template, about) in files_of(b) {
         save("$folder/$path", filled(template, b))?

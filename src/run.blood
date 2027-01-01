@@ -5,7 +5,7 @@ pub bundle Io = {
 }
 
 pub bundle Tools = {
-    Bot, http.Client, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks,
+    Bot, http.Client, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks,
 }
 
 pub bundle Live = { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Live, Bot.Live }
@@ -27,7 +27,8 @@ priv struct Plans { crew: Crew, about: About, plan: Plan, workers: u64 }
 
 priv fn serve(routes: (mut Router) -> Result<(), Error>) needs { Io } fails { Error } {
     let settings = load_settings()?
-    Bot.open(Opening { settings: settings.clone() })
+    let secrets = all_secrets()?
+    Bot.open(Opening { settings: settings.clone(), secrets: secrets.clone() })
     let on = Router { job: .Describe }
     if routes(mut on) is .Err(e) { fail e.clone() }
     let plan = on.plan.clone()
@@ -36,8 +37,8 @@ priv fn serve(routes: (mut Router) -> Result<(), Error>) needs { Io } fails { Er
         std.sys.Stdio.write_out("${plan_json(plan)}\n") catch { _ => () }
         return
     }
-    let token = find_token(settings.token_env)?
-    Bot.open(Opening { settings: settings.clone(), token })
+    let token = clean_token(secrets.get_cloned(settings.token_env) ?? fail .NoToken)?
+    Bot.open(Opening { settings: settings.clone(), token, secrets })
     let watcher = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { kind, .. } => fail .Because { doing: "listening for Ctrl+C", why: kind.message() } }
     let ended = try run_until_told(watcher, settings, plan, routes)
     watcher.close() catch { _ => () }

@@ -7,6 +7,7 @@ pub shareable service Bot {
     fn write_log(level: Level, text: str);
     priv fn open(_opening: Opening) {}
     priv fn token() -> str { "" }
+    priv fn secret(_name: str) -> Option<str> { .None }
     priv fn note(_note: Note) {}
     priv fn expect(_ticket: Ticket) {}
     priv fn way(_id: InteractionId) -> Way { .Extra }
@@ -30,13 +31,14 @@ pub shareable service Bot {
     priv fn ended_by() -> Option<Error> { .None }
 }
 
-priv struct Opening { settings: Settings = Settings {}, token: str = "" }
+priv struct Opening { settings: Settings = Settings {}, token: str = "", secrets: Map<str, str> = Map.new() }
 
 priv struct Outgoing { shard: u64, message: str }
 
 priv struct Desk {
     settings: Settings = Settings {},
     token: str = "",
+    secrets: Map<str, str> = Map.new(),
     health: Health = Health {},
     answers: Answers = Answers {},
     outgoing: Vec<Outgoing> = [],
@@ -80,12 +82,14 @@ pub layer Bot.Live: Bot
         desk.with { mut d => {
             d.settings = opening.settings.clone()
             d.token = opening.token.clone()
+            d.secrets = opening.secrets.clone()
             d.health.name = opening.settings.bot.name.clone()
             d.health.version = opening.settings.bot.version.clone()
             d.health.started_ms = now
         } }
     }
     fn token() -> str { desk.with { d => d.token.clone() } }
+    fn secret(name: str) -> Option<str> { desk.with { d => d.secrets.get_cloned(name) } }
     fn note(note: Note) { desk.with { mut d => note_down(mut d.health, note) } }
     fn expect(ticket: Ticket) {
         let now = now_ms()

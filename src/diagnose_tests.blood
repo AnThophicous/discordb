@@ -61,3 +61,12 @@ test "the address that adds the bot asks for what the commands need" {
     let url = invite_url(ApplicationId.new(2), Permissions.of([.BanMembers]))
     assert url == "https://discord.com/oauth2/authorize?client_id=2&scope=bot+applications.commands&permissions=4"
 }
+
+test "the code of a bot reads its own secrets" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Env.Empty, Offline } {
+        save(".env", "WEATHER_KEY= abc \nEMPTY=\n")
+        Bot.open(Opening { secrets: all_secrets()? })
+        assert secret("WEATHER_KEY")? == "abc"
+        assert (try secret("EMPTY")) is .Err(.Settings(_)) && (try secret("OTHER")) is .Err(_)
+    }
+}
