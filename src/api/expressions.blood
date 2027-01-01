@@ -1,0 +1,137 @@
+namespace discordb
+
+@derive(std.Json)
+priv struct EmojiBody { name: str, image: Image, roles: Vec<RoleId> = [] }
+
+@derive(std.Json)
+priv struct AppEmojiBody { name: str, image: Image }
+
+pub fn GuildId.emojis(id: GuildId) -> Vec<CustomEmoji> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/emojis"))? }
+
+pub fn GuildId.emoji(id: GuildId, emoji: EmojiId) -> CustomEmoji needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/emojis/$emoji"))? }
+
+pub struct EmojiOptions { pub roles: Vec<RoleId> = [], pub reason: str = "" }
+
+pub fn GuildId.create_emoji(id: GuildId, name: str, image: Image, how: EmojiOptions = EmojiOptions {}) -> CustomEmoji needs { Bot } fails { Error } {
+    named("the name of an emoji", name, 2, 32)?
+    let body = EmojiBody { name: name.clone(), image: image.clone(), roles: how.roles.clone() }
+    ask(Request.post("/guilds/$id/emojis", std.json.encode(body)).because(how.reason))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct EmojiEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub roles: std.FieldPatch<Vec<RoleId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_emoji(id: GuildId, emoji: EmojiId, move how: EmojiEdit) -> CustomEmoji needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/emojis/$emoji", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_emoji(id: GuildId, emoji: EmojiId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/emojis/$emoji").because(reason))?
+}
+
+pub fn GuildId.stickers(id: GuildId) -> Vec<Sticker> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/stickers"))? }
+
+pub fn GuildId.sticker(id: GuildId, sticker: StickerId) -> Sticker needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/stickers/$sticker"))? }
+
+pub fn StickerId.fetch(id: StickerId) -> Sticker needs { Bot } fails { Error } { ask(Request.get("/stickers/$id"))? }
+
+@derive(std.Json)
+priv struct StickerPacks { sticker_packs: Vec<StickerPack> = [] }
+
+pub fn sticker_packs() -> Vec<StickerPack> needs { Bot } fails { Error } { ask<StickerPacks>(Request.get("/sticker-packs"))?.sticker_packs }
+
+pub fn PackId.fetch(id: PackId) -> StickerPack needs { Bot } fails { Error } { ask(Request.get("/sticker-packs/$id"))? }
+
+pub struct StickerOptions { pub description: str = "", pub reason: str = "" }
+
+pub fn GuildId.create_sticker(
+    id: GuildId, name: str, tags: str, file: File, how: StickerOptions = StickerOptions {},
+) -> Sticker needs { Bot } fails { Error } {
+    named("the name of a sticker", name, 2, 30)?
+    named("the tags of a sticker", tags, 1, 200)?
+    let r = with_form(Request.post("/guilds/$id/stickers"), "name", name)
+    r = with_form(with_form(r, "description", how.description), "tags", tags)
+    ask(r.with_file(file.clone()).because(how.reason))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct StickerEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub tags: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_sticker(id: GuildId, sticker: StickerId, move how: StickerEdit) -> Sticker needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/stickers/$sticker", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_sticker(id: GuildId, sticker: StickerId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/stickers/$sticker").because(reason))?
+}
+
+@derive(std.Json)
+priv struct SoundItems { items: Vec<Sound> = [] }
+
+pub fn default_sounds() -> Vec<Sound> needs { Bot } fails { Error } { ask(Request.get("/soundboard-default-sounds"))? }
+
+pub fn GuildId.sounds(id: GuildId) -> Vec<Sound> needs { Bot } fails { Error } { ask<SoundItems>(Request.get("/guilds/$id/soundboard-sounds"))?.items }
+
+pub fn GuildId.sound(id: GuildId, sound: SoundId) -> Sound needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/soundboard-sounds/$sound"))? }
+
+@derive(std.Json)
+priv struct NewSoundBody {
+    name: str,
+    sound: Image,
+    volume: f64,
+    @std.Json(omit_empty)
+    emoji_id: Option<EmojiId>,
+    @std.Json(omit_empty)
+    emoji_name: Option<str>,
+}
+
+pub struct SoundOptions { pub volume: f64 = 1.0, pub emoji: str = "", pub reason: str = "" }
+
+pub fn GuildId.create_sound(id: GuildId, name: str, sound: Image, how: SoundOptions = SoundOptions {}) -> Sound needs { Bot } fails { Error } {
+    named("the name of a sound", name, 2, 32)?
+    let emoji = Emoji.from_str(how.emoji)
+    let emoji_name: Option<str> = if emoji.id.is_some() || how.emoji.is_empty() { .None } else { emoji.name.clone() }
+    let body = NewSoundBody { name: name.clone(), sound: sound.clone(), volume: how.volume, emoji_id: emoji.id, emoji_name }
+    ask(Request.post("/guilds/$id/soundboard-sounds", std.json.encode(body)).because(how.reason))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct SoundEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub volume: std.FieldPatch<f64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub emoji_id: std.FieldPatch<EmojiId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub emoji_name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_sound(id: GuildId, sound: SoundId, move how: SoundEdit) -> Sound needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/soundboard-sounds/$sound", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_sound(id: GuildId, sound: SoundId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/soundboard-sounds/$sound").because(reason))?
+}

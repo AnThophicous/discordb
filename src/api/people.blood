@@ -1,0 +1,48 @@
+namespace discordb
+
+pub fn UserId.fetch(id: UserId) -> User needs { Bot } fails { Error } { ask(Request.get("/users/$id"))? }
+
+@derive(std.Json)
+priv struct DirectBody { recipient_id: UserId }
+
+pub fn UserId.open_direct(id: UserId) -> Channel needs { Bot } fails { Error } {
+    ask(Request.post("/users/@me/channels", std.json.encode(DirectBody { recipient_id: id })))?
+}
+
+pub fn UserId.send<M: Sendable>(id: UserId, what: M) -> Message needs { Bot } fails { Error } { id.open_direct()?.id.send(what)? }
+
+pub fn User.send<M: Sendable>(u: User, what: M) -> Message needs { Bot } fails { Error } { u.id.send(what)? }
+
+pub fn me() -> User needs { Bot } fails { Error } { ask(Request.get("/users/@me"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct MyEdit {
+    @std.Json(omit_empty)
+    pub username: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub avatar: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub banner: std.FieldPatch<Image> = .Unchanged,
+}
+
+pub fn edit_me(how: MyEdit) -> User needs { Bot } fails { Error } { ask(Request.patch("/users/@me", std.json.encode(how)))? }
+
+pub struct GuildsPage { pub limit: u64 = 200, pub before: Option<GuildId> = .None, pub after: Option<GuildId> = .None }
+
+pub fn my_guilds(page: GuildsPage = GuildsPage {}) -> Vec<Guild> needs { Bot } fails { Error } {
+    let r = Request.get("/users/@me/guilds").with("limit", "${page.limit}").with("with_counts", "true")
+    ask(only_if(only_if(r, "before", page.before), "after", page.after))?
+}
+
+pub fn voice_regions() -> Vec<VoiceRegion> needs { Bot } fails { Error } { ask(Request.get("/voice/regions"))? }
+
+priv fn invite_code(text: str) -> str {
+    let parts = text.trim().split("?")[0].split("/")
+    parts[parts.len() - 1].clone()
+}
+
+pub fn invite(code: str) -> Invite needs { Bot } fails { Error } { ask(Request.get("/invites/${invite_code(code)}").with("with_counts", "true"))? }
+
+pub fn delete_invite(code: str, reason: str = "") needs { Bot } fails { Error } { tell(Request.delete("/invites/${invite_code(code)}").because(reason))? }
+
+pub fn Invite.delete(i: Invite, reason: str = "") needs { Bot } fails { Error } { delete_invite(i.code, reason)? }

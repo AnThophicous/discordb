@@ -1,0 +1,81 @@
+namespace discordb
+
+@derive(std.Json)
+priv struct WebhookBody { name: str, @std.Json(omit_empty) avatar: Option<Image> }
+
+pub struct WebhookOptions { pub avatar: Option<Image> = .None, pub reason: str = "" }
+
+pub fn ChannelId.create_webhook(id: ChannelId, name: str, how: WebhookOptions = WebhookOptions {}) -> Webhook needs { Bot } fails { Error } {
+    named("the name of a webhook", name, 1, 80)?
+    let body = std.json.encode(WebhookBody { name: name.clone(), avatar: how.avatar.clone() })
+    ask(Request.post("/channels/$id/webhooks", body).because(how.reason))?
+}
+
+pub fn ChannelId.webhooks(id: ChannelId) -> Vec<Webhook> needs { Bot } fails { Error } { ask(Request.get("/channels/$id/webhooks"))? }
+
+pub fn WebhookId.fetch(id: WebhookId) -> Webhook needs { Bot } fails { Error } { ask(Request.get("/webhooks/$id"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct WebhookEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub avatar: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn WebhookId.edit(id: WebhookId, move how: WebhookEdit) -> Webhook needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/webhooks/$id", std.json.encode(how)).because(why))?
+}
+
+pub fn WebhookId.delete(id: WebhookId, reason: str = "") needs { Bot } fails { Error } { tell(Request.delete("/webhooks/$id").because(reason))? }
+
+pub fn webhook_from(url: str) -> Webhook fails { Error } {
+    let parts = url.split("?")[0].split("/")
+    let wrong = "a webhook address looks like https://discord.com/api/webhooks/ID/TOKEN"
+    let .Some(at) = parts.find_index({ part => part == "webhooks" }) else { fail Error.Invalid(wrong) }
+    if parts.len() < at + 3 || parts[at + 2].is_empty() { fail Error.Invalid(wrong) }
+    let id = WebhookId.from_str(parts[at + 1]) catch { std.Malformed { .. } => fail Error.Invalid(wrong) }
+    Webhook { id, token: .Some(parts[at + 2].clone()) }
+}
+
+pub struct As { pub username: str = "", pub avatar_url: str = "", pub thread: Option<ChannelId> = .None, pub new_thread: str = "" }
+
+priv fn webhook_messages(w: Webhook) -> str fails { Error } {
+    let .Some(token) = w.token else { fail Error.Invalid("this webhook has no token, so nothing can be sent with it: only webhooks that the bot created have one") }
+    "/webhooks/${w.id}/$token"
+}
+
+pub fn Webhook.send<M: Sendable>(w: Webhook, what: M, who: As = As {}) -> Message needs { Bot } fails { Error } {
+    let draft = M.draft(what)
+    let body = draft_json(draft)
+    let more = ""
+    if !who.username.is_empty() { more.push(",\"username\":${std.json.encode(who.username)}") }
+    if !who.avatar_url.is_empty() { more.push(",\"avatar_url\":${std.json.encode(who.avatar_url)}") }
+    if !who.new_thread.is_empty() { more.push(",\"thread_name\":${std.json.encode(who.new_thread)}") }
+    let whole = "${body[0..body.len() - 1]}$more}"
+    let r = Request.post(webhook_messages(w)?, whole).with("wait", "true").with("with_components", "true")
+    for f in draft.files { r.files.push(f.clone()) }
+    ask(unsigned(only_if(r, "thread_id", who.thread)))?
+}
+
+pub fn Webhook.message(w: Webhook, message: MessageId, thread: Option<ChannelId> = .None) -> Message needs { Bot } fails { Error } {
+    ask(unsigned(only_if(Request.get("${webhook_messages(w)?}/messages/$message"), "thread_id", thread)))?
+}
+
+pub fn Webhook.edit_message<M: Sendable>(
+    w: Webhook, message: MessageId, what: M, thread: Option<ChannelId> = .None,
+) -> Message needs { Bot } fails { Error } {
+    let draft = M.draft(what)
+    let r = Request.patch("${webhook_messages(w)?}/messages/$message", draft_json(draft, true)).with("with_components", "true")
+    for f in draft.files { r.files.push(f.clone()) }
+    ask(unsigned(only_if(r, "thread_id", thread)))?
+}
+
+pub fn Webhook.delete_message(w: Webhook, message: MessageId, thread: Option<ChannelId> = .None) needs { Bot } fails { Error } {
+    tell(unsigned(only_if(Request.delete("${webhook_messages(w)?}/messages/$message"), "thread_id", thread)))?
+}

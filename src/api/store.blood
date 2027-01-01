@@ -1,0 +1,121 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct Application {
+    pub id: ApplicationId,
+    pub name: str = "",
+    pub icon: Option<str> = .None,
+    pub description: str = "",
+    pub bot_public: bool = true,
+    pub bot_require_code_grant: bool = false,
+    pub terms_of_service_url: Option<str> = .None,
+    pub privacy_policy_url: Option<str> = .None,
+    pub owner: Option<User> = .None,
+    pub flags: u64 = 0,
+    pub tags: Vec<str> = [],
+    pub approximate_guild_count: Option<u64> = .None,
+    pub approximate_user_install_count: Option<u64> = .None,
+    pub interactions_endpoint_url: Option<str> = .None,
+}
+
+pub fn application() -> Application needs { Bot } fails { Error } { ask(Request.get("/applications/@me"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct ApplicationEdit {
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub icon: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub cover_image: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub tags: std.FieldPatch<Vec<str>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub flags: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub interactions_endpoint_url: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub custom_install_url: std.FieldPatch<str> = .Unchanged,
+}
+
+pub fn edit_application(how: ApplicationEdit) -> Application needs { Bot } fails { Error } { ask(Request.patch("/applications/@me", std.json.encode(how)))? }
+
+@derive(std.Json)
+priv struct EmojiItems { items: Vec<CustomEmoji> = [] }
+
+pub fn ApplicationId.emojis(id: ApplicationId) -> Vec<CustomEmoji> needs { Bot } fails { Error } { ask<EmojiItems>(Request.get("/applications/$id/emojis"))?.items }
+
+pub fn ApplicationId.create_emoji(id: ApplicationId, name: str, image: Image) -> CustomEmoji needs { Bot } fails { Error } {
+    named("the name of an emoji", name, 2, 32)?
+    ask(Request.post("/applications/$id/emojis", std.json.encode(AppEmojiBody { name: name.clone(), image: image.clone() })))?
+}
+
+@derive(std.Json)
+priv struct NameBody { name: str }
+
+pub fn ApplicationId.rename_emoji(id: ApplicationId, emoji: EmojiId, name: str) -> CustomEmoji needs { Bot } fails { Error } {
+    named("the name of an emoji", name, 2, 32)?
+    ask(Request.patch("/applications/$id/emojis/$emoji", std.json.encode(NameBody { name: name.clone() })))?
+}
+
+pub fn ApplicationId.delete_emoji(id: ApplicationId, emoji: EmojiId) needs { Bot } fails { Error } { tell(Request.delete("/applications/$id/emojis/$emoji"))? }
+
+pub fn ApplicationId.skus(id: ApplicationId) -> Vec<Sku> needs { Bot } fails { Error } { ask(Request.get("/applications/$id/skus"))? }
+
+pub struct EntitlementsPage {
+    pub user: Option<UserId> = .None,
+    pub guild: Option<GuildId> = .None,
+    pub skus: Vec<SkuId> = [],
+    pub before: Option<EntitlementId> = .None,
+    pub after: Option<EntitlementId> = .None,
+    pub limit: u64 = 100,
+    pub skip_ended: bool = false,
+}
+
+pub fn ApplicationId.entitlements(id: ApplicationId, page: EntitlementsPage = EntitlementsPage {}) -> Vec<Entitlement> needs { Bot } fails { Error } {
+    let r = Request.get("/applications/$id/entitlements").with("limit", "${page.limit}")
+    if !page.skus.is_empty() { r = r.with("sku_ids", joined(page.skus)) }
+    if page.skip_ended { r = r.with("exclude_ended", "true") }
+    ask(only_if(only_if(only_if(only_if(r, "user_id", page.user), "guild_id", page.guild), "before", page.before), "after", page.after))?
+}
+
+pub fn ApplicationId.entitlement(id: ApplicationId, entitlement: EntitlementId) -> Entitlement needs { Bot } fails { Error } {
+    ask(Request.get("/applications/$id/entitlements/$entitlement"))?
+}
+
+pub fn Entitlement.consume(e: Entitlement) needs { Bot } fails { Error } {
+    tell(Request.post("/applications/${e.application_id}/entitlements/${e.id}/consume"))?
+}
+
+@derive(std.Json)
+priv struct TestEntitlementBody { sku_id: SkuId, owner_id: Snowflake, owner_type: u64 }
+
+pub fn ApplicationId.grant_test(id: ApplicationId, sku: SkuId, user: UserId) -> Entitlement needs { Bot } fails { Error } {
+    let body = TestEntitlementBody { sku_id: sku, owner_id: Snowflake.new(user.number()), owner_type: 2 }
+    ask(Request.post("/applications/$id/entitlements", std.json.encode(body)))?
+}
+
+pub fn ApplicationId.grant_test_guild(id: ApplicationId, sku: SkuId, guild: GuildId) -> Entitlement needs { Bot } fails { Error } {
+    let body = TestEntitlementBody { sku_id: sku, owner_id: Snowflake.new(guild.number()), owner_type: 1 }
+    ask(Request.post("/applications/$id/entitlements", std.json.encode(body)))?
+}
+
+pub fn ApplicationId.remove_test(id: ApplicationId, entitlement: EntitlementId) needs { Bot } fails { Error } {
+    tell(Request.delete("/applications/$id/entitlements/$entitlement"))?
+}
+
+pub struct SubscriptionsPage {
+    pub user: Option<UserId> = .None,
+    pub before: Option<SubscriptionId> = .None,
+    pub after: Option<SubscriptionId> = .None,
+    pub limit: u64 = 50,
+}
+
+pub fn SkuId.subscriptions(id: SkuId, page: SubscriptionsPage = SubscriptionsPage {}) -> Vec<Subscription> needs { Bot } fails { Error } {
+    let r = Request.get("/skus/$id/subscriptions").with("limit", "${page.limit}")
+    ask(only_if(only_if(only_if(r, "user_id", page.user), "before", page.before), "after", page.after))?
+}
+
+pub fn SkuId.subscription(id: SkuId, subscription: SubscriptionId) -> Subscription needs { Bot } fails { Error } {
+    ask(Request.get("/skus/$id/subscriptions/$subscription"))?
+}

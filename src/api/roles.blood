@@ -1,0 +1,70 @@
+namespace discordb
+
+@derive(Eq, Default, std.Json)
+pub struct NewRole {
+    pub name: str = "",
+    @std.Json(omit_empty)
+    pub permissions: Option<Permissions> = .None,
+    @std.Json(omit_empty)
+    pub color: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub colors: Option<RoleColors> = .None,
+    pub hoist: bool = false,
+    @std.Json(omit_empty)
+    pub icon: Option<Image> = .None,
+    @std.Json(omit_empty)
+    pub unicode_emoji: Option<str> = .None,
+    pub mentionable: bool = false,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.roles(id: GuildId) -> Vec<Role> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/roles"))? }
+
+pub fn GuildId.role(id: GuildId, role: RoleId) -> Role needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/roles/$role"))? }
+
+pub fn GuildId.role_member_counts(id: GuildId) -> Map<str, u64> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/roles/member-counts"))? }
+
+pub fn GuildId.create_role(id: GuildId, move how: NewRole) -> Role needs { Bot } fails { Error } {
+    named("the name of a role", how.name, 1, 100)?
+    let why = said(mut how.reason)
+    ask(Request.post("/guilds/$id/roles", std.json.encode(how)).because(why))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct RoleEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub permissions: std.FieldPatch<Permissions> = .Unchanged,
+    @std.Json(omit_empty)
+    pub color: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub colors: std.FieldPatch<RoleColors> = .Unchanged,
+    @std.Json(omit_empty)
+    pub hoist: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub icon: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub unicode_emoji: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub mentionable: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_role(id: GuildId, role: RoleId, move how: RoleEdit) -> Role needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/roles/$role", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_role(id: GuildId, role: RoleId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/roles/$role").because(reason))?
+}
+
+@derive(Eq, std.Json)
+pub struct RoleMove { pub id: RoleId, pub position: u64 }
+
+pub fn GuildId.move_roles(id: GuildId, moves: Vec<RoleMove>, reason: str = "") -> Vec<Role> needs { Bot } fails { Error } {
+    ask(Request.patch("/guilds/$id/roles", std.json.encode(moves)).because(reason))?
+}

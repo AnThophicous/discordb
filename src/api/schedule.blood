@@ -1,0 +1,108 @@
+namespace discordb
+
+@derive(Eq)
+pub enum Venue { Stage(ChannelId), Voice(ChannelId), Elsewhere { location: str, ends: Time } }
+
+pub struct ScheduledOptions {
+    pub description: str = "",
+    pub ends: Option<Time> = .None,
+    pub image: Option<Image> = .None,
+    pub repeats: Option<Recurrence> = .None,
+    pub reason: str = "",
+}
+
+@derive(std.Json)
+priv struct ScheduledBody {
+    name: str,
+    privacy_level: u64 = 2,
+    entity_type: ScheduledPlace,
+    scheduled_start_time: Time,
+    @std.Json(omit_empty)
+    channel_id: Option<ChannelId>,
+    @std.Json(omit_empty)
+    entity_metadata: Option<ScheduledPlaceDetails>,
+    @std.Json(omit_empty)
+    scheduled_end_time: Option<Time>,
+    @std.Json(omit_empty)
+    description: str,
+    @std.Json(omit_empty)
+    image: Option<Image>,
+    @std.Json(omit_empty)
+    recurrence_rule: Option<Recurrence>,
+}
+
+pub fn GuildId.scheduled_events(id: GuildId) -> Vec<ScheduledEvent> needs { Bot } fails { Error } {
+    ask(Request.get("/guilds/$id/scheduled-events").with("with_user_count", "true"))?
+}
+
+pub fn GuildId.scheduled_event(id: GuildId, event: ScheduledEventId) -> ScheduledEvent needs { Bot } fails { Error } {
+    ask(Request.get("/guilds/$id/scheduled-events/$event").with("with_user_count", "true"))?
+}
+
+pub fn GuildId.schedule(
+    id: GuildId, name: str, starts: Time, venue: Venue, how: ScheduledOptions = ScheduledOptions {},
+) -> ScheduledEvent needs { Bot } fails { Error } {
+    named("the name of a scheduled event", name, 1, 100)?
+    let body = ScheduledBody {
+        name: name.clone(), entity_type: .Voice, scheduled_start_time: starts, channel_id: .None, entity_metadata: .None,
+        scheduled_end_time: how.ends, description: how.description.clone(), image: how.image.clone(),
+        recurrence_rule: how.repeats.clone(),
+    }
+    match venue {
+        .Stage(channel) => { body.entity_type = .Stage; body.channel_id = .Some(channel) },
+        .Voice(channel) => body.channel_id = .Some(channel),
+        .Elsewhere { location, ends } => {
+            named("the place of a scheduled event", location, 1, 100)?
+            body.entity_type = .Elsewhere
+            body.entity_metadata = .Some(ScheduledPlaceDetails { location: .Some(location.clone()) })
+            body.scheduled_end_time = .Some(ends)
+        },
+    }
+    ask(Request.post("/guilds/$id/scheduled-events", std.json.encode(body)).because(how.reason))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct ScheduledEventEdit {
+    @std.Json(omit_empty)
+    pub channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub entity_metadata: std.FieldPatch<ScheduledPlaceDetails> = .Unchanged,
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub scheduled_start_time: std.FieldPatch<Time> = .Unchanged,
+    @std.Json(omit_empty)
+    pub scheduled_end_time: std.FieldPatch<Time> = .Unchanged,
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub entity_type: std.FieldPatch<ScheduledPlace> = .Unchanged,
+    @std.Json(omit_empty)
+    pub status: std.FieldPatch<ScheduledStatus> = .Unchanged,
+    @std.Json(omit_empty)
+    pub image: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub recurrence_rule: std.FieldPatch<Recurrence> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_scheduled_event(
+    id: GuildId, event: ScheduledEventId, move how: ScheduledEventEdit,
+) -> ScheduledEvent needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/scheduled-events/$event", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_scheduled_event(id: GuildId, event: ScheduledEventId) needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/scheduled-events/$event"))?
+}
+
+pub struct AttendeesPage { pub limit: u64 = 100, pub before: Option<UserId> = .None, pub after: Option<UserId> = .None }
+
+pub fn GuildId.attendees(
+    id: GuildId, event: ScheduledEventId, page: AttendeesPage = AttendeesPage {},
+) -> Vec<Attendee> needs { Bot } fails { Error } {
+    let r = Request.get("/guilds/$id/scheduled-events/$event/users").with("limit", "${page.limit}").with("with_member", "true")
+    ask(only_if(only_if(r, "before", page.before), "after", page.after))?
+}

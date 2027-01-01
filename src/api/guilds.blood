@@ -1,0 +1,228 @@
+namespace discordb
+
+@derive(Eq, Default, std.Json)
+pub struct GuildEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub verification_level: std.FieldPatch<Verification> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_message_notifications: std.FieldPatch<Notifications> = .Unchanged,
+    @std.Json(omit_empty)
+    pub explicit_content_filter: std.FieldPatch<MediaFilter> = .Unchanged,
+    @std.Json(omit_empty)
+    pub afk_channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub afk_timeout: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub icon: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub splash: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub discovery_splash: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub banner: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub system_channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub system_channel_flags: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub rules_channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub public_updates_channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub safety_alerts_channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub preferred_locale: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub features: std.FieldPatch<Vec<str>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub premium_progress_bar_enabled: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.fetch(id: GuildId) -> Guild needs { Bot } fails { Error } { ask(Request.get("/guilds/$id").with("with_counts", "true"))? }
+
+pub fn GuildId.preview(id: GuildId) -> GuildPreview needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/preview"))? }
+
+pub fn GuildId.edit(id: GuildId, move how: GuildEdit) -> Guild needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.leave(id: GuildId) needs { Bot } fails { Error } { tell(Request.delete("/users/@me/guilds/$id"))? }
+
+pub fn GuildId.channels(id: GuildId) -> Vec<Channel> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/channels"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct NewChannel {
+    pub name: str = "",
+    pub r#type: ChannelType = .Text,
+    @std.Json(omit_empty)
+    pub topic: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub parent_id: Option<ChannelId> = .None,
+    @std.Json(omit_empty)
+    pub position: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub permission_overwrites: Vec<Overwrite> = [],
+    pub nsfw: bool = false,
+    @std.Json(omit_empty)
+    pub rate_limit_per_user: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub bitrate: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub user_limit: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub rtc_region: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub video_quality_mode: Option<VideoQuality> = .None,
+    @std.Json(omit_empty)
+    pub default_auto_archive_duration: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub default_reaction_emoji: Option<DefaultReaction> = .None,
+    @std.Json(omit_empty)
+    pub available_tags: Vec<Tag> = [],
+    @std.Json(omit_empty)
+    pub default_sort_order: Option<SortOrder> = .None,
+    @std.Json(omit_empty)
+    pub default_forum_layout: Option<ForumLayout> = .None,
+    @std.Json(omit_empty)
+    pub default_thread_rate_limit_per_user: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub flags: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.create_channel(id: GuildId, move how: NewChannel) -> Channel needs { Bot } fails { Error } {
+    named("the name of a channel", how.name, 1, 100)?
+    let why = said(mut how.reason)
+    ask(Request.post("/guilds/$id/channels", std.json.encode(how)).because(why))?
+}
+
+@derive(Eq, std.Json)
+pub struct ChannelMove {
+    pub id: ChannelId,
+    @std.Json(omit_empty)
+    pub position: Option<u64> = .None,
+    @std.Json(omit_empty)
+    pub lock_permissions: Option<bool> = .None,
+    @std.Json(omit_empty)
+    pub parent_id: std.FieldPatch<ChannelId> = .Unchanged,
+}
+
+pub fn GuildId.move_channels(id: GuildId, moves: Vec<ChannelMove>, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.patch("/guilds/$id/channels", std.json.encode(moves)).because(reason))?
+}
+
+pub fn GuildId.invites(id: GuildId) -> Vec<Invite> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/invites"))? }
+
+pub fn GuildId.webhooks(id: GuildId) -> Vec<Webhook> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/webhooks"))? }
+
+pub fn GuildId.integrations(id: GuildId) -> Vec<Integration> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/integrations"))? }
+
+pub fn GuildId.delete_integration(id: GuildId, integration: IntegrationId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/integrations/$integration").because(reason))?
+}
+
+pub fn GuildId.voice_regions(id: GuildId) -> Vec<VoiceRegion> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/regions"))? }
+
+@derive(Eq, std.Json)
+pub struct Vanity { pub code: Option<str> = .None, pub uses: u64 = 0 }
+
+pub fn GuildId.vanity(id: GuildId) -> Vanity needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/vanity-url"))? }
+
+pub fn GuildId.widget(id: GuildId) -> WidgetSettings needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/widget"))? }
+
+pub fn GuildId.edit_widget(id: GuildId, how: WidgetSettings, reason: str = "") -> WidgetSettings needs { Bot } fails { Error } {
+    ask(Request.patch("/guilds/$id/widget", std.json.encode(how)).because(reason))?
+}
+
+pub fn GuildId.welcome_screen(id: GuildId) -> WelcomeScreen needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/welcome-screen"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct WelcomeScreenEdit {
+    @std.Json(omit_empty)
+    pub enabled: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub description: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub welcome_channels: std.FieldPatch<Vec<WelcomeChannel>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_welcome_screen(id: GuildId, move how: WelcomeScreenEdit) -> WelcomeScreen needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/welcome-screen", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.onboarding(id: GuildId) -> Onboarding needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/onboarding"))? }
+
+@derive(Eq, Default, std.Json)
+pub struct OnboardingEdit {
+    @std.Json(omit_empty)
+    pub prompts: std.FieldPatch<Vec<OnboardingPrompt>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub default_channel_ids: std.FieldPatch<Vec<ChannelId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub enabled: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub mode: std.FieldPatch<OnboardingMode> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_onboarding(id: GuildId, move how: OnboardingEdit) -> Onboarding needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.put("/guilds/$id/onboarding", std.json.encode(how)).because(why))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct IncidentsEdit {
+    @std.Json(omit_empty)
+    pub invites_disabled_until: std.FieldPatch<Time> = .Unchanged,
+    @std.Json(omit_empty)
+    pub dms_disabled_until: std.FieldPatch<Time> = .Unchanged,
+}
+
+pub fn GuildId.edit_incidents(id: GuildId, how: IncidentsEdit) -> Incidents needs { Bot } fails { Error } {
+    ask(Request.put("/guilds/$id/incident-actions", std.json.encode(how)))?
+}
+
+@derive(std.Json)
+priv struct Pruned { pruned: Option<u64> = .None }
+
+@derive(std.Json)
+priv struct PruneBody { days: u64, compute_prune_count: bool, @std.Json(omit_empty) include_roles: Vec<RoleId> }
+
+pub struct Prune { pub days: u64 = 7, pub include_roles: Vec<RoleId> = [], pub count: bool = true, pub reason: str = "" }
+
+pub fn GuildId.prune_count(id: GuildId, how: Prune = Prune {}) -> u64 needs { Bot } fails { Error } {
+    let r = Request.get("/guilds/$id/prune").with("days", "${how.days}")
+    if !how.include_roles.is_empty() { r = r.with("include_roles", joined(how.include_roles)) }
+    ask<Pruned>(r)?.pruned ?? 0
+}
+
+pub fn GuildId.prune(id: GuildId, how: Prune = Prune {}) -> Option<u64> needs { Bot } fails { Error } {
+    let body = PruneBody { days: how.days, compute_prune_count: how.count, include_roles: how.include_roles.clone() }
+    ask<Pruned>(Request.post("/guilds/$id/prune", std.json.encode(body)).because(how.reason))?.pruned
+}
+
+pub struct AuditPage {
+    pub limit: u64 = 50,
+    pub user: Option<UserId> = .None,
+    pub action: Option<AuditAction> = .None,
+    pub before: Option<AuditEntryId> = .None,
+    pub after: Option<AuditEntryId> = .None,
+}
+
+pub fn GuildId.audit_log(id: GuildId, page: AuditPage = AuditPage {}) -> AuditLog needs { Bot } fails { Error } {
+    let r = Request.get("/guilds/$id/audit-logs").with("limit", "${page.limit}")
+    if page.action is .Some(a) { r = r.with("action_type", "${a.number()}") }
+    ask(only_if(only_if(only_if(r, "user_id", page.user), "before", page.before), "after", page.after))?
+}

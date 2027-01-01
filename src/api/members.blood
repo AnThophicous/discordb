@@ -1,0 +1,169 @@
+namespace discordb
+
+pub struct MembersPage { pub limit: u64 = 1000, pub after: Option<UserId> = .None }
+
+pub fn GuildId.member(id: GuildId, user: UserId) -> Member needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/members/$user"))? }
+
+pub fn GuildId.members(id: GuildId, page: MembersPage = MembersPage {}) -> Vec<Member> needs { Bot } fails { Error } {
+    ask(only_if(Request.get("/guilds/$id/members").with("limit", "${page.limit}"), "after", page.after))?
+}
+
+pub fn GuildId.search_members(id: GuildId, name: str, limit: u64 = 100) -> Vec<Member> needs { Bot } fails { Error } {
+    ask(Request.get("/guilds/$id/members/search").with("query", name).with("limit", "$limit"))?
+}
+
+pub fn GuildId.permissions_of<P: PermissionTarget>(id: GuildId, who: P) -> Permissions needs { Bot } fails { Error } {
+    let kind = if P.overwrite_type() == .Role { "role" } else { "member" }
+    ask<Allowed>(Request.get("/guilds/$id/permissions/$kind/${who.overwrite_id()}"))?.permissions
+}
+
+@derive(Eq, Default, std.Json)
+pub struct MemberEdit {
+    @std.Json(omit_empty)
+    pub nick: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub roles: std.FieldPatch<Vec<RoleId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub mute: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub deaf: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub communication_disabled_until: std.FieldPatch<Time> = .Unchanged,
+    @std.Json(omit_empty)
+    pub flags: std.FieldPatch<u64> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_member(id: GuildId, user: UserId, move how: MemberEdit) -> Member needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/members/$user", std.json.encode(how)).because(why))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct OwnMemberEdit {
+    @std.Json(omit_empty)
+    pub nick: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub banner: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub avatar: std.FieldPatch<Image> = .Unchanged,
+    @std.Json(omit_empty)
+    pub bio: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_me(id: GuildId, move how: OwnMemberEdit) -> Member needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/members/@me", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.rename_member(id: GuildId, user: UserId, nick: str, reason: str = "") needs { Bot } fails { Error } {
+    let name: std.FieldPatch<str> = if nick.is_empty() { .Clear } else { .Set(nick.clone()) }
+    let _ = id.edit_member(user, MemberEdit { nick: name, reason: reason.clone() })?
+}
+
+priv const LONGEST_TIMEOUT_S: u64 = 28 * 86_400
+
+pub fn GuildId.timeout(id: GuildId, user: UserId, span: std.time.Duration, reason: str = "") needs { Bot, std.sys.Clock } fails { Error } {
+    let seconds = whole_seconds(span)
+    if seconds == 0 || seconds > LONGEST_TIMEOUT_S { fail Error.Invalid("a timeout goes from 1 second to 28 days") }
+    let until = Time { at: std.time.Timestamp { ns: std.sys.Clock.wall().ns + seconds.to_i64() * 1_000_000_000 } }
+    let _ = id.edit_member(user, MemberEdit { communication_disabled_until: .Set(until), reason: reason.clone() })?
+}
+
+pub fn GuildId.end_timeout(id: GuildId, user: UserId, reason: str = "") needs { Bot } fails { Error } {
+    let _ = id.edit_member(user, MemberEdit { communication_disabled_until: .Clear, reason: reason.clone() })?
+}
+
+pub fn GuildId.move_to_voice(id: GuildId, user: UserId, channel: ChannelId, reason: str = "") needs { Bot } fails { Error } {
+    let _ = id.edit_member(user, MemberEdit { channel_id: .Set(channel), reason: reason.clone() })?
+}
+
+pub fn GuildId.disconnect(id: GuildId, user: UserId, reason: str = "") needs { Bot } fails { Error } {
+    let _ = id.edit_member(user, MemberEdit { channel_id: .Clear, reason: reason.clone() })?
+}
+
+pub fn GuildId.add_role(id: GuildId, user: UserId, role: RoleId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.put("/guilds/$id/members/$user/roles/$role").because(reason))?
+}
+
+pub fn GuildId.remove_role(id: GuildId, user: UserId, role: RoleId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/members/$user/roles/$role").because(reason))?
+}
+
+pub fn GuildId.kick(id: GuildId, user: UserId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/members/$user").because(reason))?
+}
+
+pub struct BanOptions { pub reason: str = "", pub delete_hours: u64 = 0 }
+
+@derive(std.Json)
+priv struct BanBody { delete_message_seconds: u64 }
+
+@derive(std.Json)
+priv struct BulkBanBody { user_ids: Vec<UserId>, delete_message_seconds: u64 }
+
+priv fn ban_seconds(how: BanOptions) -> u64 fails { Error } {
+    if how.delete_hours > 168 { fail Error.Invalid("a ban deletes the messages of up to 168 hours, which are 7 days") }
+    how.delete_hours * 3600
+}
+
+pub fn GuildId.ban(id: GuildId, user: UserId, how: BanOptions = BanOptions {}) needs { Bot } fails { Error } {
+    let body = std.json.encode(BanBody { delete_message_seconds: ban_seconds(how)? })
+    tell(Request.put("/guilds/$id/bans/$user", body).because(how.reason))?
+}
+
+pub fn GuildId.ban_many(id: GuildId, users: Vec<UserId>, how: BanOptions = BanOptions {}) -> BulkBan needs { Bot } fails { Error } {
+    if users.is_empty() || users.len() > 200 { fail Error.Invalid("one call bans 1 to 200 people, and this one has ${users.len()}") }
+    let body = BulkBanBody { user_ids: users.clone(), delete_message_seconds: ban_seconds(how)? }
+    ask(Request.post("/guilds/$id/bulk-ban", std.json.encode(body)).because(how.reason))?
+}
+
+pub fn GuildId.unban(id: GuildId, user: UserId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/bans/$user").because(reason))?
+}
+
+pub struct BansPage { pub limit: u64 = 1000, pub before: Option<UserId> = .None, pub after: Option<UserId> = .None }
+
+pub fn GuildId.bans(id: GuildId, page: BansPage = BansPage {}) -> Vec<Ban> needs { Bot } fails { Error } {
+    let r = Request.get("/guilds/$id/bans").with("limit", "${page.limit}")
+    ask(only_if(only_if(r, "before", page.before), "after", page.after))?
+}
+
+pub fn GuildId.ban_of(id: GuildId, user: UserId) -> Option<Ban> needs { Bot } fails { Error } {
+    if_found(try ask<Ban>(Request.get("/guilds/$id/bans/$user")))?
+}
+
+pub fn GuildId.voice_state(id: GuildId, user: UserId) -> Option<VoiceState> needs { Bot } fails { Error } {
+    if_found(try ask<VoiceState>(Request.get("/guilds/$id/voice-states/$user")))?
+}
+
+priv fn if_found<T: std.Clone>(got: Result<T, Error>) -> Option<T> fails { Error } {
+    match got {
+        .Ok(found) => .Some(found.clone()),
+        .Err(.Refused { status: 404, .. }) => .None,
+        .Err(e) => fail e.clone(),
+    }
+}
+
+@derive(Eq, Default, std.Json)
+pub struct VoiceStateEdit {
+    @std.Json(omit_empty)
+    pub channel_id: std.FieldPatch<ChannelId> = .Unchanged,
+    @std.Json(omit_empty)
+    pub suppress: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub request_to_speak_timestamp: std.FieldPatch<Time> = .Unchanged,
+}
+
+pub fn GuildId.edit_my_voice_state(id: GuildId, how: VoiceStateEdit) needs { Bot } fails { Error } {
+    tell(Request.patch("/guilds/$id/voice-states/@me", std.json.encode(how)))?
+}
+
+pub fn GuildId.edit_voice_state(id: GuildId, user: UserId, how: VoiceStateEdit) needs { Bot } fails { Error } {
+    tell(Request.patch("/guilds/$id/voice-states/$user", std.json.encode(how)))?
+}

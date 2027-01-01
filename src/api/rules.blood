@@ -1,0 +1,54 @@
+namespace discordb
+
+@derive(Eq, std.Json)
+pub struct NewRule {
+    pub name: str = "",
+    pub event_type: RuleEvent = .MessageSent,
+    pub trigger_type: RuleTrigger = .Keyword,
+    pub trigger_metadata: RuleDetails = RuleDetails {},
+    pub actions: Vec<RuleAction> = [],
+    pub enabled: bool = true,
+    pub exempt_roles: Vec<RoleId> = [],
+    pub exempt_channels: Vec<ChannelId> = [],
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.rules(id: GuildId) -> Vec<Rule> needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/auto-moderation/rules"))? }
+
+pub fn GuildId.rule(id: GuildId, rule: RuleId) -> Rule needs { Bot } fails { Error } { ask(Request.get("/guilds/$id/auto-moderation/rules/$rule"))? }
+
+pub fn GuildId.create_rule(id: GuildId, move how: NewRule) -> Rule needs { Bot } fails { Error } {
+    if how.actions.is_empty() { fail Error.Invalid("a rule needs something to do: put `block_message()`, `alert_in(channel)` or `timeout_for(span)` in its actions") }
+    let why = said(mut how.reason)
+    ask(Request.post("/guilds/$id/auto-moderation/rules", std.json.encode(how)).because(why))?
+}
+
+@derive(Eq, Default, std.Json)
+pub struct RuleEdit {
+    @std.Json(omit_empty)
+    pub name: std.FieldPatch<str> = .Unchanged,
+    @std.Json(omit_empty)
+    pub event_type: std.FieldPatch<RuleEvent> = .Unchanged,
+    @std.Json(omit_empty)
+    pub trigger_metadata: std.FieldPatch<RuleDetails> = .Unchanged,
+    @std.Json(omit_empty)
+    pub actions: std.FieldPatch<Vec<RuleAction>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub enabled: std.FieldPatch<bool> = .Unchanged,
+    @std.Json(omit_empty)
+    pub exempt_roles: std.FieldPatch<Vec<RoleId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub exempt_channels: std.FieldPatch<Vec<ChannelId>> = .Unchanged,
+    @std.Json(omit_empty)
+    pub reason: str = "",
+}
+
+pub fn GuildId.edit_rule(id: GuildId, rule: RuleId, move how: RuleEdit) -> Rule needs { Bot } fails { Error } {
+    let why = said(mut how.reason)
+    ask(Request.patch("/guilds/$id/auto-moderation/rules/$rule", std.json.encode(how)).because(why))?
+}
+
+pub fn GuildId.delete_rule(id: GuildId, rule: RuleId, reason: str = "") needs { Bot } fails { Error } {
+    tell(Request.delete("/guilds/$id/auto-moderation/rules/$rule").because(reason))?
+}
