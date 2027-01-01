@@ -1,0 +1,66 @@
+# discordb
+
+[![Blood 0.0.28](https://img.shields.io/badge/Blood-0.0.28-a3122a)](https://github.com/anomalyco/blood)
+[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-5865f2)](CHANGELOG.md)
+[![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-444)](LICENSE)
+
+discordb is a framework for writing Discord bots in [Blood](https://github.com/anomalyco/blood). A command is a struct, its options are the fields, and the compiler checks them. The `discordb` command makes the project, runs it while you write, and finds what is wrong.
+
+```blood
+@derive(discordb.Command)
+@discordb.Command(description: "Say hello to someone")
+struct Hello {
+    @discordb.Command(description: "Who gets the hello")
+    who: discordb.User,
+}
+
+fn Hello.run(c: Hello, ctx: discordb.Context) needs { discordb.Tools } fails { discordb.Error } {
+    ctx.reply("Hello, ${c.who.name()}!")?
+}
+```
+
+- Commands, buttons, menus, forms, panels, polls, 76 events and typed functions for the whole bot API.
+- The token is read from `.env`, and everything else from one file, `discord.toml`.
+- It reconnects, respects the limits of Discord and gives slow commands more time by itself.
+- `discordb doctor` checks the files, the token and the portal, and `discordb explain` knows every error code of Discord.
+
+**It is experimental.** Blood is new and changes often, so we don't recommend very large bots or whole ecosystems of bots in it yet. The project follows Blood from 0.0.28 on, tries to keep its own functions stable while the language moves, and is updated every week. [What to expect](Docs/stability.md).
+
+## Install
+
+On Linux, with [Blood 0.0.28](https://github.com/anomalyco/blood) and git:
+
+```sh
+git clone https://github.com/AnThophicous/discordb
+cd discordb
+blood build toolkit.main --release -o ~/.local/bin/discordb
+```
+
+Then make a bot:
+
+```sh
+discordb new "My bot"
+cd "My bot"
+discordb dev
+```
+
+`discordb new` asks for the token of the bot. [Where to get it, step by step](Docs/start.md).
+
+Every guide, example and error code: [main.md](main.md).
+
+## How it is built
+
+| Folder | What is in it |
+|---|---|
+| `src/gateway` | The connection to Discord: heartbeat, reconnection, shards, intents |
+| `src/runtime` | The queue, the workers, the router and the answers to commands |
+| `src/commands`, `src/derive` | What turns structs into commands, buttons and forms while the bot compiles |
+| `src/rest`, `src/api` | Requests, limits and retries, and one function for each thing the API does |
+| `src/compose`, `src/model`, `src/events` | Messages, what Discord sends, and events |
+| `toolkit` | The `discordb` command |
+
+An event comes in through the gateway and waits in the queue. A worker takes it and runs your function, and what the function sends goes out through `src/rest`, which waits when Discord asks. Nothing is kept in memory beyond that.
+
+## License
+
+[Apache 2.0](LICENSE). discordb isn't made or endorsed by Discord.
