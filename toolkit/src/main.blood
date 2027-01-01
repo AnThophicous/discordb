@@ -33,6 +33,10 @@ pub enum Toolkit {
     Status
     @cli.Command(help: "Show the log of the bot")
     Logs(LogsArgs)
+    @cli.Command(help: "Move the bot to the version of discordb that came with this command")
+    Update(UpdateArgs)
+    @cli.Command(help: "Build for speed and write the service that keeps the bot running")
+    Deploy(DeployArgs)
     @cli.Command(help: "Show the versions in use")
     Info
 }
@@ -84,6 +88,8 @@ fn at_home(what: Toolkit) -> u8 needs { Desk } fails { Trouble } {
         .Invite => show_invite()?,
         .Status => show_status()?,
         .Logs(args) => show_log(args)?,
+        .Update(args) => update(args)?,
+        .Deploy(args) => deploy(args)?,
         _ => 0,
     }
 }

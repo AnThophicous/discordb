@@ -2,7 +2,7 @@ namespace toolkit
 
 @derive(cli.Command)
 pub struct ExplainArgs {
-    @cli.Command(positional: true, help: "The code, such as D204, W103, 50013 or 4014")
+    @cli.Command(positional: true, help: "The code, such as D204, W103, 50013 or 4014. Without it, every code of discordb", default: "")
     code: str,
 }
 
@@ -45,6 +45,7 @@ fn wrapped(text: str, width: u64, before: str) -> str {
 }
 
 fn explain(args: ExplainArgs) -> u8 needs { std.sys.Env, std.sys.Stdio } fails { Trouble } {
+    if args.code.is_empty() { return list_codes() }
     let found = lesson(args.code) ?? fail trouble("There is no code `${args.code}` here.", "The codes of discordb begin with D or W. Discord has numbers, such as 50013.")
     say("")
     say("  ${painted("${found.code}  ${found.title}", "1")}")
@@ -56,6 +57,18 @@ fn explain(args: ExplainArgs) -> u8 needs { std.sys.Env, std.sys.Stdio } fails {
     say("")
     say("  Fix it")
     say(wrapped(found.fix, 74, "    "))
+    say("")
+    0
+}
+
+fn list_codes() -> u8 needs { std.sys.Stdio } {
+    say("")
+    for line in OWN_CODES.lines() {
+        let p = line.split("\t")
+        if p.len() == 5 { say("  ${padded(p[0], 6)}${p[1]}") }
+    }
+    say("")
+    say("  The numbers of Discord work too: `discordb explain 50013`.")
     say("")
     0
 }

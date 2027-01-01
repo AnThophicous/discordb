@@ -126,3 +126,15 @@ test "a token takes the place of the older one" {
     assert discordb.with_secret("A=1\nDISCORD_TOKEN=old\nB=2\n", "DISCORD_TOKEN", "new") == "A=1\nDISCORD_TOKEN=new\nB=2\n"
     assert discordb.with_secret("", "DISCORD_TOKEN", "new") == "DISCORD_TOKEN=new\n"
 }
+
+test "the version changes only in the line of discordb" {
+    let (old, text) = with_tag(filled(PACKAGE_TEMPLATE, sample("Ana", .Minimal)), "v9.9.9") ?? return assert false
+    assert old == "v0.1.0"
+    assert text.contains("source: .Git { url: \"https://example.com/discordb\", tag: \"v9.9.9\" }") && !text.contains("v0.1.0")
+    assert with_tag("Package {}", "v1").is_none()
+}
+
+test "the service points to the folder of the bot" {
+    let text = service_file("Ana", "ana", "/home/ana/100% Bot")
+    assert text.contains("User=ana\nWorkingDirectory=/home/ana/100%% Bot\nExecStart=\"/home/ana/100%% Bot/.discordb/bot\"")
+}
