@@ -1,0 +1,50 @@
+namespace discordb
+
+@derive(Copy, Eq, Show, Choices)
+enum SizeTest {
+    Small,
+    @discordb.Choices(label: "Extra large", value: "xl", emoji: "👕")
+    ExtraLarge,
+}
+
+@derive(Eq, Command)
+struct OrderTest {
+    size: SizeTest,
+    @discordb.Command(channels: "Voice, Stage")
+    room: Option<ChannelId>,
+    @discordb.Command(file_types: "image, .pdf")
+    proof: Option<Attachment>,
+}
+
+@derive(Eq, Show, Action)
+struct ResizeTest { to: SizeTest }
+
+@derive(Eq, Show, Form)
+struct WishTest {
+    @discordb.Form(radio: true)
+    size: SizeTest,
+    second: Option<SizeTest>,
+    shade: Option<Color>,
+}
+
+test "an enum becomes the choices of an option" {
+    let json = command_json(OrderTest.spec())
+    assert json.contains(r#""name":"size","description":"Size","required":true,"choices":[{"name":"Small","value":"small"},{"name":"Extra large","value":"xl"}]"#)
+    assert json.contains(r#""name":"room","description":"Room","channel_types":[2,13]"#)
+    assert json.contains(r#""name":"proof","description":"Proof","file_types":["image",".pdf"]"#)
+    let filled = Given { data: std.json.decode<InteractionData>(r#"{"options":[{"name":"size","value":"xl"}]}"#)? }
+    assert OrderTest.read(filled, 0)?.size == .ExtraLarge
+    let odd = Given { data: std.json.decode<InteractionData>(r#"{"options":[{"name":"size","value":"xs"}]}"#)? }
+    assert (try OrderTest.read(odd, 0)) is .Err(.Unexpected(_))
+}
+
+test "a choice travels in a button and in a form" {
+    assert ResizeTest.pack(ResizeTest { to: .ExtraLarge }) == "resize_test|xl"
+    assert ResizeTest.unpack("resize_test|xl")? == ResizeTest { to: .ExtraLarge }
+    let json = form_json(WishTest.spec(WishTest { size: .ExtraLarge, second: .None, shade: .Some(Color { rgb: 255 }) }))
+    assert json.contains(r#""component":{"type":21,"custom_id":"size","options":[{"label":"Small","value":"small","default":false},{"label":"Extra large","value":"xl","default":true}],"required":true}"#)
+    assert json.contains(r#""component":{"type":3,"custom_id":"second""#) && json.contains(r#""required":false,"min_values":0"#)
+    assert json.contains(r#""component":{"type":28,"custom_id":"shade","required":false,"default":255}"#)
+    let data = std.json.decode<InteractionData>(r#"{"custom_id":"wish_test","components":[{"type":18,"component":{"type":21,"custom_id":"size","value":"small"}},{"type":18,"component":{"type":3,"custom_id":"second","values":[]}},{"type":18,"component":{"type":28,"custom_id":"shade","value":65280}}]}"#)?
+    assert WishTest.read(returned_from(data))? == WishTest { size: .Small, second: .None, shade: .Some(Color { rgb: 65280 }) }
+}

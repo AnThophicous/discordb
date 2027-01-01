@@ -70,13 +70,15 @@ priv fn target_id(given: Given) -> str fails { Error } {
 
 pub fn discordb.internal.target<T: Target>(given: Given) -> T fails { Error } { T.read_target(given)? }
 
-pub fn discordb.internal.add_option<T: Argument>(mut c: CommandSpec, more: OptionSpec) {
+pub fn discordb.internal.add_option<T: Argument>(mut c: CommandSpec, more: OptionSpec, channels: str, file_types: str) {
     let option = more.clone()
     T.describe(mut option)
     if more.min.is_some() { option.min = more.min }
     if more.max.is_some() { option.max = more.max }
     if more.min_length.is_some() { option.min_length = more.min_length }
     if more.max_length.is_some() { option.max_length = more.max_length }
+    for word in words_in(channels) { if channel_type_named(word) is .Some(t) { option.channel_types.push(t) } }
+    option.file_types = words_in(file_types)
     c.options.push(option)
 }
 

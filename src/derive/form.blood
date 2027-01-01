@@ -52,7 +52,7 @@ priv fn form_spec(
 priv fn part_literal(
     mut b: std.meta.Builder, s: std.meta.Schema, at: str, f: std.meta.Field,
 ) -> std.meta.Expr fails { std.meta.Refused } {
-    allow_keys(at, f.attrs, "label description hint long min_length max_length most kept", "a field of a form")?
+    allow_keys(at, f.attrs, "label description hint long min_length max_length most kept radio file_types", "a field of a form")?
     let part = std.meta.declared_use(s, "discordb.FormPart")?
     let name = f.name
     let label = std.meta.attr_str(f.attrs, "label", readable(f.name))?
@@ -64,10 +64,14 @@ priv fn part_literal(
     let max_length = small_number(at, f.attrs, "max_length", 4000)?
     let most = std.num.max(small_number(at, f.attrs, "most", 25)?, 1)
     let required = f.r#default is std.meta.Default.Required
+    let radio = std.meta.attr_bool(f.attrs, "radio")?
+    let file_types = std.meta.attr_str(f.attrs, "file_types", "")?
+    check_file_types(at, file_types)?
     quote {
         $part {
             name: $name, label: $label, description: $description, hint: $hint, long: $long, min_length: $min_length,
             max_length: $max_length, most: $most, required: $required,
+            radio: $radio, file_types: $file_types,
         }
     }
 }

@@ -19,6 +19,22 @@ pub enum ChannelType {
     Unknown(u64)
 }
 
+priv fn channel_type_named(name: str) -> Option<ChannelType> {
+    match name {
+        "Text" => .Some(.Text),
+        "Voice" => .Some(.Voice),
+        "Category" => .Some(.Category),
+        "Announcement" => .Some(.Announcement),
+        "AnnouncementThread" => .Some(.AnnouncementThread),
+        "PublicThread" => .Some(.PublicThread),
+        "PrivateThread" => .Some(.PrivateThread),
+        "Stage" => .Some(.Stage),
+        "Forum" => .Some(.Forum),
+        "Media" => .Some(.Media),
+        _ => .None,
+    }
+}
+
 pub fn ChannelType.is_thread(t: ChannelType) -> bool {
     match t { .AnnouncementThread | .PublicThread | .PrivateThread => true, _ => false }
 }

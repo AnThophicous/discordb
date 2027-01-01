@@ -172,7 +172,11 @@ priv fn slash_parts(
         let ty = inner ?? f.ty
         let option = option_literal(mut b, s, place, f.attrs, name, help, must)?
         let spec = std.meta.local(mut b, "spec")
-        steps.push(quote { $add_option::<$ty>(mut $spec, $option) })
+        let channels = std.meta.attr_str(f.attrs, "channels", "")?
+        for word in words_in(channels) { if channel_type_named(word).is_none() { fail refuse(place, "there is no kind of channel `$word`") } }
+        let file_types = std.meta.attr_str(f.attrs, "file_types", "")?
+        check_file_types(place, file_types)?
+        steps.push(quote { $add_option::<$ty>(mut $spec, $option, $channels, $file_types) })
         let given = std.meta.param(mut b, 0)
         let level = std.meta.param(mut b, 1)
         if must { inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $required::<$ty>($given, $level, $name)? } }) }
@@ -192,6 +196,16 @@ priv fn slash_parts(
     let block = std.meta.block_tail(mut b, later, done)
     let read = std.meta.let_expr(mut b, "made", own, start, block)
     (spec_block(mut b, s, head, steps)?, read)
+}
+
+priv fn check_file_types(at: str, list: str) fails { std.meta.Refused } {
+    let words = words_in(list)
+    if words.len() > 10 { fail refuse(at, "`file_types` takes up to 10 kinds") }
+    for w in words {
+        if w != "image" && w != "video" && w != "audio" && !w.starts_with(".") {
+            fail refuse(at, "`$w` isn't a kind of file: use `image`, `video`, `audio` or an ending such as `.pdf`")
+        }
+    }
 }
 
 priv fn option_literal(

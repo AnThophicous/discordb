@@ -1,0 +1,82 @@
+namespace discordb
+
+pub struct ChoicesAttributes {
+    pub label: str = "",
+    pub value: str = "",
+    pub description: str = "",
+    pub emoji: str = "",
+}
+
+@deriver(
+    discordb.internal.derive_choices,
+    attrs: ChoicesAttributes,
+    outputs: ["default", "impl discordb.Argument for {T}", "impl discordb.Answer for {T}", "impl discordb.Carried for {T}"],
+    uses: [
+        Argument, Answer, Carried, std.Option, discordb.internal.no_choices, discordb.internal.with_choice,
+        discordb.internal.describe_choices, discordb.internal.read_choice, discordb.internal.choice_part,
+        discordb.internal.choice_answered, discordb.internal.choice_carried,
+    ],
+)
+pub trait Choices {
+    fn choices() -> Vec<Choice>;
+    fn value(x: Self) -> str;
+    fn from_value(text: str) -> Option<Self>;
+}
+
+pub fn discordb.internal.no_choices() -> Vec<Choice> { [] }
+
+pub fn discordb.internal.with_choice(
+    move list: Vec<Choice>, label: str, value: str, description: str, emoji: str,
+) -> Vec<Choice> {
+    let one = choice(label, value).describe(description)
+    if !emoji.is_empty() { one = one.emoji(emoji) }
+    list.push(one)
+    list
+}
+
+pub fn discordb.internal.describe_choices<T: Choices>(mut option: OptionSpec) {
+    option.kind = .Text
+    option.choices = T.choices()
+}
+
+priv fn chosen_from<T: Choices>(text: str) -> T fails { Error } {
+    T.from_value(text) ?? fail Error.Unexpected("`$text` isn't one of the choices")
+}
+
+pub fn discordb.internal.read_choice<T: Choices>(value: std.json.Value) -> T fails { Error } {
+    chosen_from<T>(value.as_str() ?? fail odd_value("one of the choices"))?
+}
+
+pub fn discordb.internal.choice_carried<T: Choices>(text: str) -> T fails { Error } { chosen_from<T>(text)? }
+
+pub fn discordb.internal.choice_answered<T: Choices>(answers: Vec<str>) -> T fails { Error } {
+    chosen_from<T>(only_answer(answers))?
+}
+
+pub fn discordb.internal.choice_part<T: Choices>(filled: Option<T>, look: FormPart) -> str {
+    let list = T.choices()
+    let now = if filled is .Some(x) { x.value() } else { "" }
+    for i in 0..list.len() { if list[i].value == now { list[i].r#default = true } }
+    choices_part(list, look)
+}
+
+priv fn choices_part(list: Vec<Choice>, look: FormPart) -> str {
+    let name = std.json.encode(look.name)
+    if look.radio {
+        let plain = [Choice { label: c.label.clone(), value: c.value.clone(), description: c.description.clone(), r#default: c.r#default } for c in list]
+        return "{\"type\":21,\"custom_id\":$name,\"options\":${std.json.encode(plain)},\"required\":${look.required}}"
+    }
+    let out = "{\"type\":3,\"custom_id\":$name,\"options\":${std.json.encode(list)},\"required\":${look.required}"
+    if !look.required { out.push(",\"min_values\":0") }
+    if !look.hint.is_empty() { out.push(",\"placeholder\":${std.json.encode(look.hint)}") }
+    out.push("}")
+    out
+}
+
+pub fn choices_menu<A: Action, C: Choices>(action: A, _of: Option<C> = .None) -> Menu { menu(action, C.choices()) }
+
+pub fn Context.picked_choices<C: Choices>(ctx: Context) -> Vec<C> {
+    let out: Vec<C> = []
+    for p in ctx.picked { if C.from_value(p) is .Some(c) { out.push(c) } }
+    out
+}

@@ -11,6 +11,8 @@ pub struct FormAttributes {
     pub max_length: i64 = 0,
     pub most: i64 = 0,
     pub kept: bool = false,
+    pub radio: bool = false,
+    pub file_types: str = "",
 }
 
 @deriver(
@@ -40,12 +42,15 @@ pub struct FormPart {
     pub max_length: u64 = 0,
     pub most: u64 = 1,
     pub required: bool = true,
+    pub radio: bool = false,
+    pub file_types: str = "",
 }
 
 pub struct Returned { priv id: str, priv answers: Map<str, Vec<str>>, priv resolved: Picked }
 
 pub trait Answer {
     fn part(filled: Self, look: FormPart) -> str;
+    fn blank(look: FormPart) -> str;
     fn read(answers: Vec<str>, back: Returned) -> Self fails { Error };
 }
 
@@ -65,6 +70,7 @@ priv fn picker_part(kind: u64, look: FormPart, already: str) -> str {
     let out = "{\"type\":$kind,\"custom_id\":${std.json.encode(look.name)},\"min_values\":$least,\"max_values\":${std.num.max(look.most, 1)},\"required\":${look.required}"
     if !look.hint.is_empty() && kind != 19 { out.push(",\"placeholder\":${std.json.encode(look.hint)}") }
     if !already.is_empty() { out.push(",\"default_values\":[$already]") }
+    if kind == 19 && !look.file_types.is_empty() { out.push(",\"file_types\":${std.json.encode(words_in(look.file_types))}") }
     out.push("}")
     out
 }
@@ -72,11 +78,13 @@ priv fn picker_part(kind: u64, look: FormPart, already: str) -> str {
 priv fn only_answer(answers: Vec<str>) -> str { if answers.is_empty() { "" } else { answers[0].clone() } }
 
 impl Answer for str {
+    fn blank(look: FormPart) -> str { Answer.part<str>("", look) }
     fn part(filled: Self, look: FormPart) -> str { text_part(filled, look) }
     fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { only_answer(answers) }
 }
 
 impl Answer for u64 {
+    fn blank(look: FormPart) -> str { Answer.part<u64>(0, look) }
     fn part(filled: Self, look: FormPart) -> str { text_part(if filled == 0 { "" } else { "$filled" }, look) }
     fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } {
         let written = only_answer(answers)
@@ -86,11 +94,13 @@ impl Answer for u64 {
 }
 
 impl Answer for bool {
+    fn blank(look: FormPart) -> str { Answer.part<bool>(false, look) }
     fn part(filled: Self, look: FormPart) -> str { "{\"type\":23,\"custom_id\":${std.json.encode(look.name)},\"default\":$filled}" }
     fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } { only_answer(answers) == "true" }
 }
 
 impl Answer for Vec<UserId> {
+    fn blank(look: FormPart) -> str { Answer.part<Vec<UserId>>([], look) }
     fn part(filled: Self, look: FormPart) -> str {
         picker_part(5, look, std.text.join(["{\"id\":\"$id\",\"type\":\"user\"}" for id in filled], ","))
     }
@@ -98,6 +108,7 @@ impl Answer for Vec<UserId> {
 }
 
 impl Answer for Vec<RoleId> {
+    fn blank(look: FormPart) -> str { Answer.part<Vec<RoleId>>([], look) }
     fn part(filled: Self, look: FormPart) -> str {
         picker_part(6, look, std.text.join(["{\"id\":\"$id\",\"type\":\"role\"}" for id in filled], ","))
     }
@@ -105,6 +116,7 @@ impl Answer for Vec<RoleId> {
 }
 
 impl Answer for Vec<ChannelId> {
+    fn blank(look: FormPart) -> str { Answer.part<Vec<ChannelId>>([], look) }
     fn part(filled: Self, look: FormPart) -> str {
         picker_part(8, look, std.text.join(["{\"id\":\"$id\",\"type\":\"channel\"}" for id in filled], ","))
     }
@@ -112,11 +124,42 @@ impl Answer for Vec<ChannelId> {
 }
 
 impl Answer for Vec<Attachment> {
+    fn blank(look: FormPart) -> str { Answer.part<Vec<Attachment>>([], look) }
     fn part(_filled: Self, look: FormPart) -> str { picker_part(19, look, "") }
     fn read(answers: Vec<str>, back: Returned) -> Self fails { Error } {
         [back.resolved.attachments.get_cloned(id) ?? fail odd_value("a file") for id in answers]
     }
 }
+
+@derive(Copy, Eq, Show)
+pub struct Color { pub rgb: u64 }
+
+priv fn color_part(now: Option<Color>, look: FormPart) -> str {
+    let chosen = if now is .Some(c) { ",\"default\":${c.rgb}" } else { "" }
+    "{\"type\":28,\"custom_id\":${std.json.encode(look.name)},\"required\":${look.required}$chosen}"
+}
+
+impl Answer for Color {
+    fn part(filled: Self, look: FormPart) -> str { color_part(.Some(filled), look) }
+    fn blank(look: FormPart) -> str { color_part(.None, look) }
+    fn read(answers: Vec<str>, _back: Returned) -> Self fails { Error } {
+        Color { rgb: std.num.parse_u64(only_answer(answers)) catch { _ => fail odd_value("a color") } }
+    }
+}
+
+impl<T: Answer> Answer for Option<T> {
+    fn part(filled: Self, look: FormPart) -> str {
+        let free = look.clone()
+        free.required = false
+        if filled is .Some(x) { T.part(x, free) } else { T.blank(free) }
+    }
+    fn blank(look: FormPart) -> str { T.blank(look) }
+    fn read(answers: Vec<str>, back: Returned) -> Self fails { Error } {
+        if only_answer(answers).is_empty() { .None } else { .Some(T.read(answers, back)?) }
+    }
+}
+
+priv fn words_in(list: str) -> Vec<str> { [w.trim() for w in list.split(",") if !w.trim().is_empty()] }
 
 pub fn discordb.internal.add_part<T: Answer>(mut spec: FormSpec, filled: T, look: FormPart) {
     let inner = T.part(filled, look)
@@ -155,6 +198,7 @@ priv fn gather_answers(part: std.json.Value, mut answers: Map<str, Vec<str>>) {
     for v in json_items(part, "values") { if v.as_str() is .Some(text) { given.push(text) } }
     if part.get_view("value") is .Some(v) {
         if v.as_str() is .Some(text) { given.push(text) } else if v.as_bool() is .Some(on) { given.push("$on") }
+        else if v.as_u64() is .Some(n) { given.push("$n") }
     }
     answers.insert(name, given)
 }

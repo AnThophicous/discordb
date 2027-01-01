@@ -1,0 +1,72 @@
+namespace discordb
+
+priv const CHOICES_SHAPE: str = "choices are an enum whose variants have no fields, up to 25 of them"
+
+@budget(max_steps: 200000000)
+pub fn discordb.internal.derive_choices(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { choices_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn choices_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Enum { variants, .. } = info.shape else { fail refuse(info.name, CHOICES_SHAPE) }
+    if variants.is_empty() || variants.len() > 25 { fail refuse(info.name, CHOICES_SHAPE) }
+    let b = std.meta.builder(s)
+    let own = std.meta.named_ty(mut b, s.target)
+    let this = s.trait_def
+    let with_choice = std.meta.declared_use(s, "discordb.internal.with_choice")?
+    let no_choices = std.meta.declared_use(s, "discordb.internal.no_choices")?
+    let all: std.meta.Expr = quote { $no_choices() }
+    let writing: Vec<std.meta.MatchArm> = []
+    let reading: Vec<std.meta.MatchArm> = []
+    let seen: Set<str> = Set.new()
+    for v in variants {
+        let place = "${info.name}.${v.name}"
+        if !v.fields.is_empty() { fail refuse(place, CHOICES_SHAPE) }
+        allow_keys(place, v.attrs, "label value description emoji", "a choice")?
+        let label = std.meta.attr_str(v.attrs, "label", readable(v.name))?
+        let value = std.meta.attr_str(v.attrs, "value", snake(v.name))?
+        let description = std.meta.attr_str(v.attrs, "description", "")?
+        let emoji = std.meta.attr_str(v.attrs, "emoji", "")?
+        if characters(label) == 0 || characters(label) > 100 { fail refuse(place, "a label has 1 to 100 characters") }
+        if characters(value) == 0 || characters(value) > 100 { fail refuse(place, "a value has 1 to 100 characters") }
+        if characters(description) > 100 { fail refuse(place, "a description has up to 100 characters") }
+        if !seen.insert(value.clone()) { fail refuse(place, "two choices have the value `$value`") }
+        let before = all
+        all = quote { $with_choice($before, $label, $value, $description, $emoji) }
+        let variant = v.name.clone()
+        let target = s.target
+        let from = std.meta.push_pat(mut b, .Variant { ty: target, variant: variant.clone(), fields: [] })
+        writing.push(std.meta.arm(mut b, from, quote { $value }))
+        let to = std.meta.str_pat(mut b, value)
+        reading.push(std.meta.arm(mut b, to, quote { std.Option.Some { value: $target.$variant {} } }))
+    }
+    let other = std.meta.wild_pat(mut b)
+    reading.push(std.meta.arm(mut b, other, quote { std.Option.None }))
+    let p0 = std.meta.param(mut b, 0)
+    let p1 = std.meta.param(mut b, 1)
+    let value = std.meta.match_expr(mut b, p0, writing)
+    let from_value = std.meta.match_expr(mut b, p0, reading)
+    let argument = std.meta.declared_use(s, "discordb.Argument")?
+    let answer = std.meta.declared_use(s, "discordb.Answer")?
+    let carried = std.meta.declared_use(s, "discordb.Carried")?
+    let describe = std.meta.declared_use(s, "discordb.internal.describe_choices")?
+    let read = std.meta.declared_use(s, "discordb.internal.read_choice")?
+    let part = std.meta.declared_use(s, "discordb.internal.choice_part")?
+    let answered = std.meta.declared_use(s, "discordb.internal.choice_answered")?
+    let unpack = std.meta.declared_use(s, "discordb.internal.choice_carried")?
+    std.meta.items(b, [
+        implement(this, own, [("choices", all), ("value", value), ("from_value", from_value)]),
+        implement(argument, own, [
+            ("describe", quote { $describe::<$own>(mut $p0) }), ("read", quote { $read::<$own>($p0)? }),
+        ]),
+        implement(answer, own, [
+            ("part", quote { $part::<$own>(std.Option.Some { value: $p0 }, $p1) }),
+            ("blank", quote { $part::<$own>(std.Option.None, $p0) }),
+            ("read", quote { $answered::<$own>($p0)? }),
+        ]),
+        implement(carried, own, [
+            ("pack", quote { $this.value::<$own>($p0) }), ("unpack", quote { $unpack::<$own>($p0)? }),
+        ]),
+    ])
+}
